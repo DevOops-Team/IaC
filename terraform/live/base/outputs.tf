@@ -30,6 +30,11 @@ output "onprem_role_arns" {
   value = module.rolesanywhere.role_arns
 }
 
+output "fis_spot_role_arn" {
+  description = "GPU-219 Spot 회수 예고 실험 템플릿의 roleArn. 노드/Pod 역할이 아니다."
+  value       = aws_iam_role.fis_spot_interruptions.arn
+}
+
 output "trust_anchor_arn" {
   description = "처음 CA(primary)의 trust anchor ARN."
   value       = module.rolesanywhere.trust_anchor_arn
