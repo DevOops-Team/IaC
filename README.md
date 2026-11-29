@@ -12,7 +12,7 @@ gpu-iac/
 │  ├─ run.sh              # state → base → eks 순서 실행 (destroy는 eks)
 │  ├─ config/prod.yaml    # 사람이 고치는 값 전부 (CIDR · 버킷 규칙 · EKS 토폴로지 · 워크로드)
 │  ├─ state/              # Terraform state 버킷
-│  ├─ live/base/          # S3 · DynamoDB · Roles Anywhere · VPC (영속 + 기반)
+│  ├─ live/base/          # S3 · DynamoDB · Roles Anywhere · FIS 역할 · VPC (영속 + 기반)
 │  ├─ live/eks/           # EKS · GPU 노드그룹 · 온프레 허브 등록 (켜고 끔)
 │  ├─ modules/            # vpc · s3 · dynamodb · rolesanywhere(role/) · eks(role/) · eks-hub-registration
 │  └─ docs/
@@ -37,6 +37,8 @@ Cloudflare DNS-only 레코드는 bootstrap이 관리하며, HTTPS는 Gitops의 T
 ## AWS Terraform
 
 구조와 config에 무엇을 어떻게 추가하는지는 [terraform/README.md](terraform/README.md).
+
+GPU-219 Spot 회수 예고 시험에 필요한 FIS 서비스 역할은 [FIS 역할 인계](terraform/docs/FIS-SPOT.md)를 참고합니다. ARN 출력은 `terraform/run.sh output base -- -raw fis_spot_role_arn`이며, 역할 생성과 실험 실행은 별개입니다.
 
 - 계정 ID · SSO 역할 이름 · 버킷 이름은 코드에 없습니다. 실행할 때 `aws sts`로 계정을 읽고 이름을 계산합니다 (GPU-171).
 - AWS 프로파일 **`devoops`** (팀 공통, 셸의 `AWS_PROFILE`은 무시, `--profile`로만 변경). 리전 · 이름 접두어는 `config/prod.yaml`.
