@@ -216,3 +216,45 @@ snapshot과 unseal 수단을 확보한 뒤 한 대씩 `vault_servers`로 이동�
 - [공식 Kubernetes 인증](https://developer.hashicorp.com/vault/docs/auth/kubernetes)
 - [VSO 설치](https://developer.hashicorp.com/vault/docs/deploy/kubernetes/vso/installation)
 - [VSO API](https://developer.hashicorp.com/vault/docs/deploy/kubernetes/vso/api-reference)
+
+## 모니터링 S3 인증서 보관 인계 (GPU-241, 2026-11-30)
+
+11/29 담당자 조회에 따르면 기존 네 VaultAuth는 valid지만 네 VaultStaticSecret은 미적용이다.
+기존 네 Secret은 전체 키/값 해시 일치 확인 후 담당자와 시간 합의하여 앱별 수동 Sync한다.
+실제 Vault KV 값은 이번 코드 작업에서 조회하지 않았다.
+
+인증서 세 개는 **보관만 이전**하며 IAM Roles Anywhere 방식·발급/갱신은 바꾸지 않는다.
+기존 네 개 인계 성공 뒤 Tempo → Loki → Mimir 순서로 진행한다.
+
+| Secret / SA | KV 경로 (mount devoops) | auth/monitoring role | read policy |
+|---|---|---|---|
+| tempo-s3-cert / tempo-s3-cert-sync | onprem/monitoring/tempo-s3-cert | monitoring-tempo-s3-cert-sync | monitoring-tempo-s3-cert-read |
+| loki-s3-cert / loki-s3-cert-sync | onprem/monitoring/loki-s3-cert | monitoring-loki-s3-cert-sync | monitoring-loki-s3-cert-read |
+| mimir-s3-cert / mimir-s3-cert-sync | onprem/monitoring/mimir-s3-cert | monitoring-mimir-s3-cert-sync | monitoring-mimir-s3-cert-read |
+
+각 KV에는 `client.pem`, `client.key` 문자열 전체를 원래 내용 그대로 저장한다.
+아래 전용 플레이북은 기존 monitoring 인증 설정 존재를 확인하고 정확한 경로의 read 정책과
+SA/namespace 한정 role만 구성한다. 관리 auth/onprem, 인증 mount 설정, KV 값, Kubernetes는 변경하지 않는다.
+태림 담당 GitOps SA/VaultAuth/VSS에는 위 이름을 사용하고 TokenReview binding에 새 SA를 추가해야 한다.
+인증서별 기존 Secret 이름·type·key 유지, create:false, 수동 Sync, 자동 재시작 없음으로 인계한다.
+
+```bash
+# ansible 디렉터리, Vault CLI 로그인 및 공개 CA 파일 준비 후
+ansible-playbook -i localhost, playbooks/vault/configure-monitoring-s3-cert-access.yml \
+  -e "vault_public_ca_file=$VAULT_CACERT" -e vault_auth_configure_confirmed=true --check
+# 검토 후 같은 명령에서 --check를 빼서 정책/role만 적용
+```
+
+파일은 전송하지 않고 현재 파일을 가진 담당자가 승인된 Vault 운영자 세션에서 직접 등록한다.
+VSO read role에는 등록 권한이 없다. 별도 등록 권한이 필요하면 관리자가 위 세 경로의 create만 허용하는
+단기 운영자 권한을 발급하고 등록 후 회수한다. 이 플레이북은 운영자 토큰을 발급하지 않는다.
+
+```bash
+# 원본 파일을 가진 호스트에서 한 서비스씩 실행. set -x 사용 금지.
+# 경로가 이미 있으면 CAS가 실패하므로 덮어쓰지 말고 먼저 해시 대조.
+vault kv put -cas=0 devoops/onprem/monitoring/tempo-s3-cert \
+  client.pem=@/secure/path/client.pem client.key=@/secure/path/client.key
+```
+
+정책 생성만으로 VSO 동기화가 시작되지는 않는다. 태림 담당 GitOps PR 적용 및 전후 해시·소비자
+S3 접근 확인이 별도로 필요하다. Vault는 기존 인증서를 자동 갱신하지 않는다.

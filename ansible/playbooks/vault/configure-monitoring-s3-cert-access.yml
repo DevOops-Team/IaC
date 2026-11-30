@@ -1,0 +1,42 @@
+---
+# 기존 auth/monitoring 설정·KV 값·Kubernetes 리소스를 변경하지 않는다.
+- name: Configure monitoring S3 certificate read access only
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  environment:
+    VAULT_ADDR: '{{ vault_external_addr | default("https://172.30.0.81:8200") }}'
+    VAULT_CACERT: '{{ vault_public_ca_file }}'
+  vars:
+    vault_kubernetes_mount: monitoring
+    vault_auth_update_confirmed: false
+    vault_monitoring_cert_services: [tempo, loki, mimir]
+  tasks:
+    - name: Require explicit approval and TLS trust
+      ansible.builtin.assert:
+        that:
+          - vault_auth_configure_confirmed | default(false) | bool
+          - vault_public_ca_file is match('^/')
+          - vault_kubernetes_mount == 'monitoring'
+    - name: Confirm monitoring Kubernetes auth is already configured
+      ansible.builtin.command:
+        argv: [vault, read, -format=json, auth/monitoring/config]
+      register: monitoring_auth
+      changed_when: false
+      check_mode: false
+    - name: Refuse an empty authentication configuration
+      ansible.builtin.assert:
+        that:
+          - (monitoring_auth.stdout | from_json).data.kubernetes_host is match('^https://')
+    - name: Configure each certificate's exact read policy and SA role
+      ansible.builtin.include_tasks: ../../roles/vault-kubernetes-auth/tasks/service-policy.yml
+      loop: '{{ vault_monitoring_cert_services }}'
+      loop_control:
+        loop_var: cert_service
+      vars:
+        vault_target:
+          namespace: monitoring
+          name: 'monitoring-{{ cert_service }}-s3-cert-sync'
+          service_account: '{{ cert_service }}-s3-cert-sync'
+          policy: 'monitoring-{{ cert_service }}-s3-cert-read'
+          kv_path: 'onprem/monitoring/{{ cert_service }}-s3-cert'
