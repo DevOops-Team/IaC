@@ -154,13 +154,23 @@ ansible-playbook playbooks/vault/configure-kubernetes-auth.yml \
   -e vault_auth_configure_confirmed=true
 ```
 
-공통 변수 `vault_common_targets`의 두 항목(Backend·Collector)을 순회한다. 각 서비스의 KV 경로 하나에
+공통 변수 `vault_common_targets`의 기본 항목(Backend DB, Collector DB, EKS A/B 워커 종료 조회)을 순회한다. 각 서비스의 KV 경로 하나에
 `read`만 허용하고 동기화 전용 SA와 namespace를 role에 묶는다. Vault/실제 Secret의 비밀번호를
 조회·등록·변경하지 않는다. Kubernetes의 `vault-vm-ca`는 공개 CA key만 등록한다.
 API/CA/reviewer 방식이나 기존 role의 인증 주체가 다르면 기본 중단하며, 대조 후에만
 `vault_auth_update_confirmed=true`로 명시적으로 변경한다. 이 role은 Gitops의 VaultAuth/StaticSecret을 적용하지 않는다.
 권한/API 오류를 “설정이 없음”으로 처리하지 않으며 기존 정책·TTL이 같으면 Vault write를 생략한다.
-두 namespace는 기존 클러스터에 먼저 있어야 한다. Vault가 sealed이면 진행하지 않는다.
+`platform`과 `data-system` namespace는 기존 클러스터에 먼저 있어야 한다. Vault가 sealed이면 진행하지 않는다.
+
+GPU-318의 워커별 role은 `platform`의 같은 이름 ServiceAccount에만 바인딩한다.
+
+| Vault role | KV 경로 | 읽기 정책 |
+|---|---|---|
+| `recovery-worker-stop-eks-a-sync` | `devoops/onprem/platform/recovery-worker-stop-eks-a` | `recovery-worker-stop-eks-a-read` |
+| `recovery-worker-stop-eks-b-sync` | `devoops/onprem/platform/recovery-worker-stop-eks-b` | `recovery-worker-stop-eks-b-read` |
+
+role과 정책을 적용한 뒤 각 기존 Secret의 `server`, `ca.crt`, `token`을 Vault에 등록하고 원본과 대조한다.
+그 뒤 GitOps의 `gpu-vault-recovery-worker-stop` 앱을 수동 Sync한다. [GitOps PR #131](https://github.com/DevOops-Team/Gitops/pull/131)
 
 ## 4. Secret 관리 주체 전환
 
