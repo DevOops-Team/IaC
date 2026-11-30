@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import yaml
 
 ANSIBLE = Path(__file__).resolve().parents[1]
 FAKE_CLI = r'''#!/usr/bin/env python3
@@ -66,7 +67,7 @@ module.exit_json(changed=False, status=200)
 
 
 class CommonAuthTests(unittest.TestCase):
-    def run_role(self, folder, state):
+    def run_role(self, folder, state, cert_access=False):
         folder = Path(folder)
         statefile = folder / 'state.json'
         statefile.write_text(json.dumps(state))
@@ -95,6 +96,15 @@ class CommonAuthTests(unittest.TestCase):
             },
             'roles': ['vault-kubernetes-auth'],
         }]))
+        if cert_access:
+            data = yaml.safe_load((ANSIBLE / 'playbooks/vault/configure-monitoring-s3-cert-access.yml').read_text())
+            data[0]['vars'].update({
+                'ansible_python_interpreter': sys.executable,
+                'vault_auth_configure_confirmed': True,
+                'vault_public_ca_file': str(ca),
+            })
+            data[0]['tasks'][-1]['ansible.builtin.include_tasks'] = str(role / 'tasks/service-policy.yml')
+            play.write_text(json.dumps(data))
         env = os.environ.copy()
         env.pop('VAULT_TOKEN', None)
         env.update({
@@ -127,6 +137,34 @@ class CommonAuthTests(unittest.TestCase):
             self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
             self.assertEqual(state['writes'], writes)
             self.assertTrue(all(not p.startswith('devoops/') for p in writes))
+
+    def test_monitoring_cert_roles_do_not_change_auth_or_secret_values(self):
+        with tempfile.TemporaryDirectory() as folder:
+            initial = {'records': {'auth/monitoring/config': {
+                'kubernetes_host': 'https://monitoring-api:6443'}}}
+            first, state = self.run_role(folder, initial, cert_access=True)
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            self.assertEqual(len(state['writes']), 6)
+            for service in ['tempo', 'loki', 'mimir']:
+                role = state['records'][f'auth/monitoring/role/monitoring-{service}-s3-cert-sync']
+                self.assertEqual(role['bound_service_account_names'], [f'{service}-s3-cert-sync'])
+                self.assertEqual(role['bound_service_account_namespaces'], ['monitoring'])
+                policy = state['records'][f'sys/policies/acl/monitoring-{service}-s3-cert-read']['policy']
+                self.assertIn(f'devoops/data/onprem/monitoring/{service}-s3-cert', policy)
+                self.assertNotIn('*', policy)
+                self.assertNotIn('update', policy)
+            self.assertEqual(state['records']['auth/monitoring/config'], initial['records']['auth/monitoring/config'])
+            self.assertNotIn('ca_namespaces', state)
+            writes = list(state['writes'])
+            second, state = self.run_role(folder, state, cert_access=True)
+            self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+            self.assertEqual(state['writes'], writes)
+
+    def test_cert_roles_require_existing_monitoring_auth(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result, state = self.run_role(folder, {}, cert_access=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(state.get('writes', []), [])
 
     def test_wrong_cluster_is_rejected_before_vault_writes(self):
         with tempfile.TemporaryDirectory() as folder:

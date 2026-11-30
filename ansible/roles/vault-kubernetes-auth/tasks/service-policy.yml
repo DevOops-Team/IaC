@@ -38,7 +38,7 @@
     that:
       - >-
         vault_role_data | length == 0 or vault_auth_update_confirmed | bool or
-        (vault_role_data.get('bound_service_account_names') == [vault_target.name] and
+        (vault_role_data.get('bound_service_account_names') == [vault_target.service_account | default(vault_target.name)] and
          vault_role_data.get('bound_service_account_namespaces') == [vault_target.namespace] and
          vault_role_data.get('token_policies') == [vault_target.policy] and
          vault_role_data.get('audience', '') == '')
@@ -47,13 +47,13 @@
   ansible.builtin.command:
     argv: [vault, write, 'auth/{{ vault_kubernetes_mount }}/role/{{ vault_target.name }}', '-']
     stdin: >-
-      {{ {"bound_service_account_names": [vault_target.name],
+      {{ {"bound_service_account_names": [vault_target.service_account | default(vault_target.name)],
           "bound_service_account_namespaces": [vault_target.namespace],
           "token_policies": [vault_target.policy], "token_ttl": "10m", "token_max_ttl": "1h", "audience": ""} | to_json }}
   when:
     - not ansible_check_mode
     - >-
-      vault_role_data.get('bound_service_account_names') != [vault_target.name] or
+      vault_role_data.get('bound_service_account_names') != [vault_target.service_account | default(vault_target.name)] or
       vault_role_data.get('bound_service_account_namespaces') != [vault_target.namespace] or
       vault_role_data.get('token_policies') != [vault_target.policy] or
       vault_role_data.get('token_ttl') != 600 or vault_role_data.get('token_max_ttl') != 3600 or
