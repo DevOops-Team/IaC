@@ -7,8 +7,6 @@ all:
           ansible_host: 172.30.0.81
           ansible_user: vault1
           physical_host: devoops
-    vault_future:
-      hosts:
         vault2:
           ansible_host: 172.30.0.82
           ansible_user: vault2

@@ -4,5 +4,12 @@
   become: true
   gather_facts: true
   serial: 1
+  pre_tasks:
+    - name: Require one Vault VM when restarts are approved
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+        fail_msg: 재시작은 --limit으로 한 대만 지정하세요. unseal과 Raft 상태 확인 후 다음 노드를 진행하세요.
+      when: vault_restart_confirmed | default(false) | bool
   roles:
     - vault-server
