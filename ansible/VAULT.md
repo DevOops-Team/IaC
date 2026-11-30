@@ -31,9 +31,9 @@ AWS Pod Identity/Roles Anywhere와 cert-manager의 인증서 발급 방식은 �
 
 | VM/SSH 계정 | 물리 호스트 | 주소 | 기본 실행 대상 |
 |---|---|---|---|
-| vault1 | devoops | 172.30.0.81 | `vault_servers` — 단일 서버 시작 |
-| vault2 | pve2 | 172.30.0.82 | `vault_future` — 현재 실행 안 함 |
-| vault3 | pve4 | 172.30.0.83 | `vault_future` — 현재 실행 안 함 |
+| vault1 | devoops | 172.30.0.81 | `vault_servers` |
+| vault2 | pve2 | 172.30.0.82 | `vault_servers` |
+| vault3 | pve4 | 172.30.0.83 | `vault_servers` |
 
 Vault `2.2.2` / Debian package `2.2.2-1`을 고정하고 hold한다. Raft 데이터는 `/opt/vault/data`,
 설정은 `/etc/vault.d/vault.hcl`, TLS는 `/etc/vault.d/tls/vault.{crt,key}`다.
@@ -54,9 +54,9 @@ ansible-playbook -i inventory/vault/hosts.yaml playbooks/vault/configure-vms.yml
 ansible-playbook -i inventory/vault/hosts.yaml playbooks/vault/configure-vms.yml \
   --check --diff -e vault_configure_confirmed=true
 
-# 새 VM 최초 설치 (위 점검 뒤 명시적으로 실행)
+# 새 VM 최초 설치는 한 대씩 진행 (vault2 확인 후 vault3에 반복)
 ansible-playbook -i inventory/vault/hosts.yaml playbooks/vault/configure-vms.yml \
-  -e vault_configure_confirmed=true
+  --limit vault2 -e vault_configure_confirmed=true
 ```
 
 기존 수동 설치 `.81`에서는 먼저 Raft snapshot을 VM 밖에 보관하고 실행 중 설정을 비교한다.
@@ -209,15 +209,25 @@ VSO 연결은 읽기 전용 동작이 아니므로 이전 중 비밀번호 교�
 
 Vault 인증·관리 수단과 VSO가 최초 기동하는 데 필요한 값을 Vault 안에만 두지 않는다.
 
-## 5. 3대 확장 (후속 유지보수)
+## 5. 3대 확장 및 유지보수
 
-지금은 단일 노드이며 HA가 아니다. `vault_future`는 실행 대상에서 제외되어 있다.
-snapshot과 unseal 수단을 확보한 뒤 한 대씩 `vault_servers`로 이동하고 같은 버전으로 구성한다.
+`vault_servers`에는 세 VM이 등록되어 있다. 실제 가입 상태는 `vault operator raft list-peers`로 확인한다.
+snapshot과 unseal 수단을 확보한 뒤 새 VM을 `--limit`으로 한 대씩 지정해 같은 버전으로 구성한다.
 추가 노드에서는 **init하지 않고** 기존 클러스터에 Raft join 후 기존 unseal key로 잠금을 해제한다.
 각 자체 서명 인증서를 신뢰할 수 있도록 leader/follower TLS 신뢰를 함께 준비한다.
 `vault operator raft list-peers`에서 고유 node ID·주소·voter를 확인한다.
 2대로 머무르면 한 대 장애도 견디지 못하므로 3대 가입을 마치고 장애 시험을 한다.
 접속 주소 HA·인증서 신뢰 배포·백업은 별도 확정하며 `.81` 주소만으로 자동 failover가 되지는 않는다.
+
+가입을 마친 후 재시작이 필요 없는 VM 구성은 실행기에서 아래 명령 한 번으로 세 VM에 순차 적용한다.
+
+```bash
+ansible-playbook -i inventory/vault/hosts.yaml playbooks/vault/configure-vms.yml \
+  -e vault_configure_confirmed=true
+```
+
+재시작을 승인하는 경우 `vault_restart_confirmed=true`와 `--limit <노드>`로 한 대만 적용한다.
+적용한 노드를 수동 unseal하고 `raft list-peers`와 `raft autopilot state`에서 정상 voter로 복귀한 뒤 다음 노드를 진행한다.
 
 ## 근거
 
