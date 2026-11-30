@@ -62,6 +62,8 @@ jobs:
           php -l scripts/pfsense/wan-guard-install.php
           sh -n scripts/pfsense/wan-guard-run.sh
           php scripts/pfsense/tests/test-wan-guard.php
+          php -l scripts/pfsense/vault-ha.php
+          php scripts/pfsense/tests/test-vault-ha.php
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
