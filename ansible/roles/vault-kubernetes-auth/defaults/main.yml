@@ -15,3 +15,11 @@ vault_common_targets:
     name: collector-db-sync
     policy: collector-db-read
     kv_path: onprem/data-system/collector-db
+  - namespace: platform
+    name: recovery-worker-stop-eks-a-sync
+    policy: recovery-worker-stop-eks-a-read
+    kv_path: onprem/platform/recovery-worker-stop-eks-a
+  - namespace: platform
+    name: recovery-worker-stop-eks-b-sync
+    policy: recovery-worker-stop-eks-b-read
+    kv_path: onprem/platform/recovery-worker-stop-eks-b

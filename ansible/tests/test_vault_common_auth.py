@@ -120,17 +120,29 @@ class CommonAuthTests(unittest.TestCase):
             cwd=ANSIBLE, env=env, capture_output=True, text=True, timeout=90)
         return result, json.loads(statefile.read_text())
 
-    def test_both_service_roles_and_public_ca_are_idempotent_without_kv_writes(self):
+    def test_service_roles_and_public_ca_are_idempotent_without_kv_writes(self):
         with tempfile.TemporaryDirectory() as folder:
             first, state = self.run_role(folder, {})
             self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
-            self.assertEqual(len(state['writes']), 5)  # auth + policy/role × 2
-            for service, namespace in [('backend', 'platform'), ('collector', 'data-system')]:
-                role = state['records'][f'auth/onprem/role/{service}-db-sync']
+            self.assertEqual(len(state['writes']), 9)  # auth config + policy/role × 4
+            for service, namespace in [
+                ('backend-db', 'platform'),
+                ('collector-db', 'data-system'),
+                ('recovery-worker-stop-eks-a', 'platform'),
+                ('recovery-worker-stop-eks-b', 'platform'),
+            ]:
+                role_name = f'{service}-sync'
+                policy_name = f'{service}-read'
+                role = state['records'][f'auth/onprem/role/{role_name}']
+                self.assertEqual(role['bound_service_account_names'], [role_name])
                 self.assertEqual(role['bound_service_account_namespaces'], [namespace])
-                policy = state['records'][f'sys/policies/acl/{service}-db-read']['policy']
-                self.assertIn(f'devoops/data/onprem/{namespace}/{service}-db', policy)
-                self.assertNotIn('*', policy)
+                self.assertEqual(role['token_policies'], [policy_name])
+                policy = state['records'][f'sys/policies/acl/{policy_name}']['policy']
+                self.assertEqual(policy.strip(), (
+                    f'path "devoops/data/onprem/{namespace}/{service}" {{\n'
+                    '  capabilities = ["read"]\n'
+                    '}'
+                ))
             self.assertEqual(sorted(state['ca_namespaces']), ['data-system', 'platform'])
             writes = list(state['writes'])
             second, state = self.run_role(folder, state)
