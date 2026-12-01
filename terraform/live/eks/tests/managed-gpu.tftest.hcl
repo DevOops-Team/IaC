@@ -32,7 +32,6 @@ override_data {
       fencing_table     = { name = "devoops-prod-fencing", arn = "arn:aws:dynamodb:us-east-2:123456789012:table/devoops-prod-fencing" }
       onprem_role_arns = {
         multikueue = "arn:aws:iam::123456789012:role/devoops-prod-onprem-multikueue"
-        relocator  = "arn:aws:iam::123456789012:role/devoops-prod-onprem-relocator"
       }
     }
   }

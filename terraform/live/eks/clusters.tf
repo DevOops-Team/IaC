@@ -32,7 +32,6 @@ module "eks" {
   admin_role_arn        = local.eks_admin_role_arn
   onprem_access_roles = {
     multikueue = { principal_arn = local.base.onprem_role_arns["multikueue"], kubernetes_groups = ["devoops:multikueue"] }
-    relocator  = { principal_arn = local.base.onprem_role_arns["relocator"], kubernetes_groups = ["devoops:relocator"] }
   }
 
   vpc_id             = try(local.network.vpc_id, null)
