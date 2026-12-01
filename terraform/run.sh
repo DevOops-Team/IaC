@@ -10,6 +10,8 @@
 # EKS OFF 첫 단계: destroy eks는 지우기 전에 K8s 레포 scheduling/ops/eks_gate.py fence <eks-x>로 펜싱한다.
 #   워커가 살아 있을 때 펜싱해야 디스패처가 워커 식별값을 남기고, 다시 apply하면 라벨을 스스로 푼다.
 #   남은 잡이 있거나 펜싱에 실패하면 destroy를 멈춘다 (--skip-fence로 건너뜀, 그러면 자동 해제가 안 된다).
+#   펜싱 뒤 Argo 재생성을 멈추고 Kueue visibility APIService를 정리한다 (GPU-336).
+#   이 준비에 실패하면 destroy를 시작하지 않는다. --skip-fence도 이 정리를 건너뛰지 않는다.
 # EKS ON 마지막 단계: apply eks 뒤 펜싱 라벨(devoops/fenced)이 남아 있으면 안내가 나온다.
 #   K8s 레포 scheduling/ops/eks_gate.py on-check <eks-x> --unfence 로 확인 뒤 지운다 (지우기 전엔 잡이 안 감)
 #
@@ -256,6 +258,15 @@ eks_fence_before_destroy() {
    OFF를 취소하려면 kubectl --kubeconfig ${ONPREM_KUBECONFIG} label multikueuecluster <eks-x> devoops/fenced- (${skip})"
 }
 
+# 노드·visibility 서버보다 APIService를 먼저 지워 namespace discovery 타임아웃을 막는다.
+# Argo selfHeal 재생성을 막기 위해 대상 클러스터 등록 라벨을 먼저 내린다. 원격 리소스는 보존한다.
+eks_prepare_destroy() {
+  command -v kubectl >/dev/null || die "EKS 삭제 준비에 kubectl이 필요합니다"
+  echo "-- EKS 삭제 준비: Argo 등록 해제 · Kueue visibility APIService 정리"
+  tf eks output -json | "$PYTHON" "$TF_DIR/../scripts/eks/prepare_destroy.py" \
+    --profile "$PROFILE" --region "$REGION" --account "$ACCOUNT" --manager-kubeconfig "$ONPREM_KUBECONFIG"
+}
+
 # eks apply 뒤: OFF 때 붙인 펜싱 라벨(devoops/fenced=true)이 남은 MultiKueueCluster를 알린다 (GPU-238).
 # 라벨이 남아 있으면 디스패처가 그 클러스터로 잡을 보내지 않는다. 준비 확인 게이트를 건너뛰지 않도록
 # 여기서 지우지 않고 eks_gate on-check --unfence를 안내한다. 조회 실패는 경고만 하고 apply 결과는 그대로 둔다.
@@ -296,7 +307,10 @@ for s in "${selected[@]}"; do
   [ "$CMD" = init ] && { echo "   init 완료"; continue; }
   ARGS=(); [ "$CMD" = output ] || stack_args "$s"
   approve=(); { [ "$CMD" = apply ] || [ "$CMD" = destroy ]; } && [ "$YES" -eq 1 ] && approve=(-auto-approve)
-  if [ "$s" = eks ] && [ "$CMD" = destroy ]; then eks_fence_before_destroy; fi
+  if [ "$s" = eks ] && [ "$CMD" = destroy ]; then
+    eks_fence_before_destroy
+    eks_prepare_destroy
+  fi
   case "$CMD" in
     output) tf "$s" output "${EXTRA[@]+"${EXTRA[@]}"}" ;;
     *) tf "$s" "$CMD" -input=false "${ARGS[@]+"${ARGS[@]}"}" "${approve[@]+"${approve[@]}"}" "${EXTRA[@]+"${EXTRA[@]}"}" ;;
