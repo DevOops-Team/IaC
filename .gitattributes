@@ -1,1 +1,2 @@
 /scripts/pfsense/wan-guard-run.sh text eol=lf
+/terraform/run.sh text eol=lf

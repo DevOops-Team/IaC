@@ -51,6 +51,31 @@ terraform/run.sh validate                      # 자격 증명 없이 문법 (CI
 | SOCKS 프록시 (eks) | `--proxy` (ssh -D 1080 k8s-master1) |
 | destroy 전 펜싱 (eks) | K8s 레포 `scheduling/ops/eks_gate.py` (`K8S_REPO=`, 기본은 이 레포 옆 `K8s`), kubernetes 패키지가 있는 `PYTHON=`, 온프레 kubeconfig current-context = 관리 클러스터. 못 쓸 때만 `--skip-fence` |
 
+### EKS 종료 순서 (GPU-336)
+
+`destroy eks`는 **펜싱·OFF 확인 → Argo 재생성 중지 → visibility APIService 정리 → Terraform destroy** 순서로 실행한다.
+노드가 먼저 사라지면 `v1beta2.visibility.kueue.x-k8s.io`의 backend도 없어져 namespace discovery가 실패할 수 있다.
+각 EKS에 AWS CLI로 임시 kubeconfig를 만들고 해당 APIService만 제거한다. AWS API·토큰 발급은 SOCKS 없이,
+kubectl의 EKS 요청은 kubeconfig `proxy-url`로 전달한다. 임시 kubeconfig는 종료 시 삭제한다.
+
+Argo `selfHeal`이 APIService를 다시 만들지 않도록 `argocd/cluster-eks-<별칭>`의
+`devoops.site/gpu-worker` 라벨을 먼저 내리고 생성된 scheduling·monitoring Application이 사라지기를 기다린다.
+ApplicationSet의 `preserveResourcesOnDeletion: true`, Application의 소유자·목적지와 finalizer 부재를 확인한다.
+따라서 이 단계는 원격 워크로드를 prune하지 않는다. 네임스페이스 finalizer 강제 제거도 하지 않는다.
+
+이미 삭제된 AWS 클러스터(`ResourceNotFoundException`), 없는 APIService, 비어 있는 state는 통과한다.
+인증·권한 오류, API 접속 실패, 예상과 다른 APIService·Argo 소유 관계는 **destroy 시작 전 중단**한다.
+`--skip-fence`도 이 준비는 건너뛰지 않는다. 모든 대상의 사전 검증을 먼저 마친 뒤 등록 라벨을 변경한다.
+
+준비 도중 실패하거나 종료를 취소하면 펜싱과 이미 내린 Argo 등록 라벨은 남는다. 예를 들어 A의 등록 복원은
+`kubectl --kubeconfig "$ONPREM_KUBECONFIG" -n argocd label secret cluster-eks-a devoops.site/gpu-worker=true`로 한다.
+펜싱은 워커 준비 상태를 확인한 뒤 `eks_gate.py on-check ... --unfence`로 해제한다.
+직접 `terraform destroy`를 실행하면 이 준비를 거치지 않으므로 운영 종료에는 `run.sh`를 사용한다.
+
+`depends_on`만으로 삭제 순서를 바꾸어도 Argo가 APIService를 다시 만드는 문제를 해결하지 못한다.
+이번 변경은 재생성 주체를 먼저 멈추고 discovery 등록을 제거하여 기존 Terraform 삭제 그래프를 유지한다.
+실제 EKS 전체 종료 재검증은 다음 종료 때 수행한다. 모의 CLI 시험은 실제 `run.sh`의 호출 순서와 오류 중단을 검증한다.
+
 복구 컨트롤러 전용 DynamoDB 테이블은 base에서 기존 펜싱 테이블과 별도로 관리한다.
 `terraform/run.sh plan base`로 변경을 검토한 다음 `terraform/run.sh apply base`로 생성한다.
 `terraform/run.sh output base -- recovery_table`에서 이름과 ARN을 확인하고, 이름을 복구 컨트롤러의
