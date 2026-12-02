@@ -1,5 +1,13 @@
 # On-prem AWS identity — IAM Roles Anywhere
 
+## GPU-303 변경 이후 relocator 권한
+
+relocator는 AWS에 직접 접근하지 않는다. Roles Anywhere 역할·profile·인라인 정책,
+EKS IAM Access Entry `relocator`와 인증서 발급 대상을 제거했다. 기존 인증서 파일이나 공통 CA를 삭제·교체하는 변경은 아니다.
+워커에는 `kueue-system/relocator` SA 토큰으로 인증하고 `relocator-nodes`의 nodes get/list/patch만 사용한다.
+`training/relocator-stop-check` Role·Binding은 제거하며, 옛 실행 종료 조회는 복구 컨트롤러의 전용 조회 주체가 맡는다.
+아래 초기 배포 이력의 root 이름·상태 설명은 현재 실행 상태를 뜻하지 않는다. 현재 root는 `live/base`·`live/eks`다.
+
 The Roles Anywhere trust anchor, IAM roles, profiles and EKS access entries were
 deployed on 2026-11-06. Workload certificate distribution and authentication
 tests are pending.
@@ -54,7 +62,6 @@ using PowerShell (the script does not create Kubernetes Secrets):
 ```powershell
 ./scripts/rolesanywhere/New-WorkloadCertificate.ps1 -Workload backend
 ./scripts/rolesanywhere/New-WorkloadCertificate.ps1 -Workload recovery
-./scripts/rolesanywhere/New-WorkloadCertificate.ps1 -Workload relocator
 ./scripts/rolesanywhere/New-WorkloadCertificate.ps1 -Workload multikueue
 ```
 
@@ -100,7 +107,7 @@ only into their own workload, read-only and with limited Secret/RBAC access.
 | --- | --- | --- | --- |
 | Backend | web | onprem-backend | S3 code/datasets uploads; fencing PutItem/UpdateItem |
 | Recovery controller | recovery | onprem-recovery | fencing GetItem/UpdateItem |
-| Relocation executor | scheduler | onprem-relocator | fencing GetItem/UpdateItem; S3 code/*/jobset.json read; DescribeCluster eks-a/b/c |
+| Relocation executor | platform | 없음 | AWS 권한 없음. 워커 SA 토큰 + nodes get/list/patch만 유지 |
 | MultiKueue | kueue-system | onprem-multikueue | DescribeCluster eks-a/b/c |
 
 Exact Deployment and ServiceAccount names are not yet confirmed. No progress or
@@ -139,7 +146,6 @@ None of these runtime checks has been performed yet.
 network declares IAM access entries for:
 
 - onprem-multikueue → Kubernetes group `devoops:multikueue`
-- onprem-relocator → Kubernetes group `devoops:relocator`
 
 These groups grant no Kubernetes operations until scoped Role/ClusterRole
 bindings are installed by the Gitops repo. No cluster-admin policy is attached. IAM

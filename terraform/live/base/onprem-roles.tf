@@ -82,25 +82,6 @@ locals {
         },
       ]
     }
-    relocator = {
-      name = "relocator-data-access"
-      statements = [
-        # ADR-50 / GPU-272: RR spec 입력 · status 출력만 사용한다. AWS 데이터 권한은 recovery에 둔다.
-        {
-          Sid       = "DescribeWorkerInstances"
-          Effect    = "Allow"
-          Action    = "ec2:DescribeInstances"
-          Resource  = "*"
-          Condition = { StringEquals = { "aws:RequestedRegion" = local.region } }
-        },
-        {
-          Sid      = "DiscoverWorkerCluster"
-          Effect   = "Allow"
-          Action   = "eks:DescribeCluster"
-          Resource = local.cluster_arns
-        },
-      ]
-    }
     multikueue = {
       name = "worker-cluster-discovery"
       statements = [{
