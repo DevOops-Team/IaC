@@ -124,13 +124,24 @@ class CommonAuthTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             first, state = self.run_role(folder, {})
             self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
-            self.assertEqual(len(state['writes']), 9)  # auth config + policy/role × 4
-            for service, namespace in [
+            targets = [
                 ('backend-db', 'platform'),
                 ('collector-db', 'data-system'),
                 ('recovery-worker-stop-eks-a', 'platform'),
                 ('recovery-worker-stop-eks-b', 'platform'),
-            ]:
+                ('eks-c-kubeconfig', 'kueue-system'),
+                ('eks-c-relocator-kubeconfig', 'kueue-system'),
+                ('recovery-worker-stop-eks-c', 'platform'),
+            ]
+            expected_writes = ['auth/onprem/config']
+            for service, _ in targets:
+                expected_writes.extend([
+                    f'sys/policies/acl/{service}-read',
+                    f'auth/onprem/role/{service}-sync',
+                ])
+            self.assertCountEqual(state['writes'], expected_writes)
+
+            for service, namespace in targets:
                 role_name = f'{service}-sync'
                 policy_name = f'{service}-read'
                 role = state['records'][f'auth/onprem/role/{role_name}']
@@ -143,7 +154,7 @@ class CommonAuthTests(unittest.TestCase):
                     '  capabilities = ["read"]\n'
                     '}'
                 ))
-            self.assertEqual(sorted(state['ca_namespaces']), ['data-system', 'platform'])
+            self.assertEqual(sorted(state['ca_namespaces']), ['data-system', 'kueue-system', 'platform'])
             writes = list(state['writes'])
             second, state = self.run_role(folder, state)
             self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
