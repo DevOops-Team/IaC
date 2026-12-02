@@ -51,16 +51,12 @@ mock_provider "kubernetes" {
   alias = "eks_c"
 }
 
-run "three_fixed_spot_gpu_clusters" {
+run "default_three_fixed_spot_gpu_clusters" {
   command = plan
-
-  variables {
-    deployment_profile = "full"
-  }
 
   assert {
     condition     = toset(keys(output.eks_clusters)) == toset(["a", "b", "c"])
-    error_message = "full은 EKS A/B/C 세 개여야 한다."
+    error_message = "프로필을 지정하지 않은 기본 구성은 EKS A/B/C 세 개여야 한다."
   }
 
   assert {
@@ -80,14 +76,14 @@ run "three_fixed_spot_gpu_clusters" {
       for alias, cluster in output.eks_clusters : [
         for role, group in cluster.gpu_node_groups :
         group.capacity_type == "SPOT" &&
-        toset(group.instance_types) == toset(["g4dn.xlarge", "g4dn.2xlarge"]) &&
+        toset(group.instance_types) == toset(["g4dn.xlarge"]) &&
         group.scaling.min_size == (role == "training" ? 4 : 1) &&
         group.scaling.desired_size == group.scaling.min_size &&
         group.scaling.max_size == group.scaling.min_size &&
         group.az == "us-east-2${alias}"
       ]
     ]))
-    error_message = "GPU 그룹은 클러스터 AZ에 학습 4 + 예비 1대 고정 Spot, 허용된 두 유형만 써야 한다."
+    error_message = "GPU 그룹은 클러스터 AZ에 학습 4 + 예비 1대 고정 Spot, g4dn.xlarge만 써야 한다(전체 60 vCPU)."
   }
 
   assert {

@@ -74,7 +74,7 @@ network:
 # ---------------------------------------------------------------- eks
 eks:
   kubernetes_version: "1.35"
-  topology: test           # test | full. run.sh --topology로 덮어쓴다
+  topology: full           # 기본 A/B/C, CPU 3 + GPU 15대. run.sh --topology test로 A/B 선택
   onprem_cidr: 172.30.0.0/24   # EKS API에 붙는 온프레 대역 (VPN 경유)
   cpu:                     # 클러스터마다 시스템 CPU 노드 1대 (On-Demand)
     instance_type: t3.large
@@ -88,7 +88,7 @@ eks:
       clusters: [a, b]
       gpu_instance_types: [g4dn.xlarge]
       gpu: { a: { training: 4, spare: 1 }, b: { training: 4, spare: 1 } }
-    full:                  # 15대. 쿼터 확인 뒤에만
+    full:                  # A/B/C 각각 학습 4 + 예비 1, g4dn.xlarge 총 15대 = 60 vCPU
       clusters: [a, b, c]
-      gpu_instance_types: [g4dn.xlarge, g4dn.2xlarge]
+      gpu_instance_types: [g4dn.xlarge]
       gpu: { a: { training: 4, spare: 1 }, b: { training: 4, spare: 1 }, c: { training: 4, spare: 1 } }
