@@ -123,6 +123,11 @@ jobs:
             openssl x509 -in "$pki/$w/client.pem" -noout -checkend $((59*86400))
             ! openssl x509 -in "$pki/$w/client.pem" -noout -checkend $((61*86400))
           done
+          if bootstrap/certs.sh --pki-dir "$pki" relocator >"$RUNNER_TEMP/retired-relocator.log" 2>&1; then
+            echo "relocator 인증서는 더 이상 발급하면 안 됩니다"; exit 1
+          fi
+          grep -q '알 수 없는 워크로드: relocator' "$RUNNER_TEMP/retired-relocator.log"
+          test ! -d "$pki/relocator"
       - name: provider cache
         uses: actions/cache@v4
         with:
@@ -137,6 +142,10 @@ jobs:
         run: terraform fmt -check -recursive terraform
       - name: run.sh validate (no backend, no credentials)
         run: terraform/run.sh validate
+      - name: relocator 워커 RBAC · SA 토큰 계약 (mock provider)
+        run: |
+          terraform -chdir=terraform/modules/eks-hub-registration init -backend=false -input=false
+          terraform -chdir=terraform/modules/eks-hub-registration test
       - name: VPN Terraform hook 계획 테스트 (builtin provider, AWS 접속 없음)
         run: python3 -m unittest discover -s scripts/pfsense/tests -p 'test_terraform_hook.py' -v
 
