@@ -1,4 +1,4 @@
-# 실제 Roles Anywhere 모듈의 생성 대상에서 relocator만 제거됐는지 확인한다.
+# GPU-341: 인증 주체를 복구하되 GPU 노드 종료 외 권한을 되살리지 않는다.
 mock_provider "aws" {
   override_during = plan
   mock_data "aws_caller_identity" {
@@ -25,15 +25,27 @@ variables {
   ca_certificate_path = "tests/fixtures/mock-ca.pem"
 }
 
-run "relocator_has_no_aws_identity" {
+run "relocator_has_termination_only_identity" {
   command = plan
 
   assert {
-    condition     = !contains(keys(module.rolesanywhere.role_arns), "relocator") && !contains(keys(module.rolesanywhere.workloads), "relocator") && !contains(keys(local.onprem_policies), "relocator")
-    error_message = "relocator는 IAM 역할·profile·정책 생성 대상에서 빠져야 한다."
+    condition     = contains(keys(module.rolesanywhere.role_arns), "relocator") && module.rolesanywhere.workloads["relocator"].certificate_subject == "devoops-prod-relocator"
+    error_message = "relocator 역할·profile은 기존 인증서 CN과 연결돼야 한다."
   }
   assert {
-    condition     = toset(keys(module.rolesanywhere.role_arns)) == toset(["backend", "recovery", "multikueue", "db-backup", "mimir", "loki", "tempo"])
+    condition     = toset(keys(module.rolesanywhere.role_arns)) == toset(["backend", "recovery", "relocator", "multikueue", "db-backup", "mimir", "loki", "tempo"])
     error_message = "다른 워크로드 역할은 유지해야 한다."
+  }
+  assert {
+    condition     = length(local.onprem_policies.relocator.statements) == 1 && local.onprem_policies.relocator.statements[0].Action == "ec2:TerminateInstances" && local.onprem_policies.relocator.statements[0].Resource == "arn:aws:ec2:us-east-2:123456789012:instance/*"
+    error_message = "현재 계정·리전 인스턴스 종료만 허용해야 한다."
+  }
+  assert {
+    condition = toset(local.onprem_policies.relocator.statements[0].Condition.StringEquals["aws:ResourceTag/eks:nodegroup-name"]) == toset([
+      "devoops-prod-eks-a-gpu-training", "devoops-prod-eks-a-gpu-spare",
+      "devoops-prod-eks-b-gpu-training", "devoops-prod-eks-b-gpu-spare",
+      "devoops-prod-eks-c-gpu-training", "devoops-prod-eks-c-gpu-spare",
+    ])
+    error_message = "A/B/C 학습·예비 GPU 노드그룹만 정확히 허용해야 한다."
   }
 }

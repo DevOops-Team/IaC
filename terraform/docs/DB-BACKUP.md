@@ -68,7 +68,7 @@ write-only client's listing or download attempts.
 - Identity plan: 3 add, 3 change, 0 destroy. The additions are the backup role,
   profile and inline policy. The existing changes are outside this request:
   backend loses live-only S3 GetObject/ListBucket and progress-table reads;
-  MultiKueue discovery는 eks-a/b/c를 대상으로 한다. relocator는 AWS 조회 없이 전용 SA 토큰과 노드 RBAC만 사용한다(GPU-303).
+  MultiKueue discovery는 eks-a/b/c를 대상으로 한다. relocator의 워커 조회·격리는 전용 SA 토큰과 노드 RBAC을 사용한다. AWS에는 GPU 노드 태그로 제한한 종료 권한만 사용한다(GPU-341).
 - Do not apply the entire identity root until those existing differences are
   reconciled with their owners. In particular, this backup change must not
   silently remove backend permissions used by the current application.
