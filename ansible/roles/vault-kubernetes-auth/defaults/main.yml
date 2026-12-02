@@ -23,3 +23,15 @@ vault_common_targets:
     name: recovery-worker-stop-eks-b-sync
     policy: recovery-worker-stop-eks-b-read
     kv_path: onprem/platform/recovery-worker-stop-eks-b
+  - namespace: kueue-system
+    name: eks-c-kubeconfig-sync
+    policy: eks-c-kubeconfig-read
+    kv_path: onprem/kueue-system/eks-c-kubeconfig
+  - namespace: kueue-system
+    name: eks-c-relocator-kubeconfig-sync
+    policy: eks-c-relocator-kubeconfig-read
+    kv_path: onprem/kueue-system/eks-c-relocator-kubeconfig
+  - namespace: platform
+    name: recovery-worker-stop-eks-c-sync
+    policy: recovery-worker-stop-eks-c-read
+    kv_path: onprem/platform/recovery-worker-stop-eks-c
