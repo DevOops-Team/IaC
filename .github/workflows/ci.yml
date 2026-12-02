@@ -123,11 +123,11 @@ jobs:
             openssl x509 -in "$pki/$w/client.pem" -noout -checkend $((59*86400))
             ! openssl x509 -in "$pki/$w/client.pem" -noout -checkend $((61*86400))
           done
-          if bootstrap/certs.sh --pki-dir "$pki" relocator >"$RUNNER_TEMP/retired-relocator.log" 2>&1; then
-            echo "relocator 인증서는 더 이상 발급하면 안 됩니다"; exit 1
-          fi
-          grep -q '알 수 없는 워크로드: relocator' "$RUNNER_TEMP/retired-relocator.log"
-          test ! -d "$pki/relocator"
+          bootstrap/certs.sh --pki-dir "$pki" relocator
+          openssl x509 -in "$pki/relocator/client.pem" -noout -subject | grep -q 'CN *= *devoops-prod-relocator'
+          before=$(sha256sum "$pki/relocator/client.pem")
+          bootstrap/certs.sh --pki-dir "$pki" relocator
+          test "$before" = "$(sha256sum "$pki/relocator/client.pem")"
       - name: provider cache
         uses: actions/cache@v4
         with:

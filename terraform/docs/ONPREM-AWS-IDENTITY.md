@@ -1,10 +1,15 @@
 # On-prem AWS identity — IAM Roles Anywhere
 
-## GPU-303 변경 이후 relocator 권한
+## GPU-341 변경 이후 relocator 권한
 
-relocator는 AWS에 직접 접근하지 않는다. Roles Anywhere 역할·profile·인라인 정책,
-EKS IAM Access Entry `relocator`와 인증서 발급 대상을 제거했다. 기존 인증서 파일이나 공통 CA를 삭제·교체하는 변경은 아니다.
-워커에는 `kueue-system/relocator` SA 토큰으로 인증하고 `relocator-nodes`의 nodes get/list/patch만 사용한다.
+GPU-303에서 제거했던 Roles Anywhere 역할·profile과 인증서 발급 대상을 복구한다.
+AWS 권한은 현재 계정·리전의 `ec2:TerminateInstances` 하나이며,
+`aws:ResourceTag/eks:nodegroup-name`이 A/B/C의 `gpu-training`·`gpu-spare` 노드그룹 이름과 정확히 일치해야 한다.
+CPU·다른 노드그룹·태그 없는 인스턴스는 허용하지 않는다. S3·DynamoDB·EC2/EKS 조회 권한과 EKS IAM Access Entry는 복구하지 않는다.
+기존 인증서의 CN이 `devoops-prod-relocator`이고 유효한 등록 CA로 발급됐으면 재발급하지 않는다.
+profile 재생성 뒤 관리 클러스터 `platform/relocator-aws`의 `profile_arn`·`role_arn`을 갱신하고 다른 키는 보존한다.
+기존 Pod의 환경 변수는 Secret 변경으로 자동 갱신되지 않으므로 새 인증 세션과 신규 Pod 기동을 검증해야 한다.
+워커 Kubernetes API에는 `kueue-system/relocator` SA 토큰으로 인증하고 `relocator-nodes`의 nodes get/list/patch를 사용한다.
 `training/relocator-stop-check` Role·Binding은 제거하며, 옛 실행 종료 조회는 복구 컨트롤러의 전용 조회 주체가 맡는다.
 아래 초기 배포 이력의 root 이름·상태 설명은 현재 실행 상태를 뜻하지 않는다. 현재 root는 `live/base`·`live/eks`다.
 

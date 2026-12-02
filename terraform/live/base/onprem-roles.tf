@@ -82,6 +82,25 @@ locals {
         },
       ]
     }
+    # GPU-341: 고장 난 GPU 노드 종료만 허용한다. CPU 및 다른 프로젝트 인스턴스는 제외한다.
+    relocator = {
+      name = "relocator-terminate-gpu-nodes"
+      statements = [{
+        Sid      = "TerminateTaggedGpuNodes"
+        Effect   = "Allow"
+        Action   = "ec2:TerminateInstances"
+        Resource = "arn:aws:ec2:${local.region}:${local.account_id}:instance/*"
+        Condition = {
+          StringEquals = {
+            "aws:ResourceTag/eks:nodegroup-name" = flatten([
+              for cluster in ["a", "b", "c"] : [
+                for group in ["training", "spare"] : "${local.name_prefix}-eks-${cluster}-gpu-${group}"
+              ]
+            ])
+          }
+        }
+      }]
+    }
     multikueue = {
       name = "worker-cluster-discovery"
       statements = [{
