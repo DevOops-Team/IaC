@@ -149,3 +149,13 @@ variable "addon_versions" {
     eks-pod-identity-agent = "v1.4.1-eksbuild.3"
   }
 }
+
+variable "gpu_capacity_type" {
+  description = "GPU 구매 방식. 기존 그룹의 전환은 교체이므로 별도 계획 검토가 필요하다."
+  type        = string
+  default     = "SPOT"
+  validation {
+    condition     = contains(["SPOT", "ON_DEMAND"], var.gpu_capacity_type)
+    error_message = "GPU 구매 방식은 SPOT 또는 ON_DEMAND여야 한다."
+  }
+}

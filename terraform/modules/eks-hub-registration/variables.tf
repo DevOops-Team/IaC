@@ -33,7 +33,7 @@ variable "api_access_ready" {
 
 variable "gpu_quota" {
   description = <<-EOT
-    이 클러스터의 학습 · 예비 GPU 수 (config eks.topologies의 training · spare, 노드 1 = GPU 1, ADR-4).
+    이 클러스터의 학습 · 예비 GPU 수 (config eks.gpu의 training · spare, 노드 1 = GPU 1, ADR-4).
     Argo CD 클러스터 Secret 라벨로 넣고, Gitops ApplicationSet gpu-eks-scheduling이 워커 ClusterQueue
     train-cq · recovery-cq 할당량으로 쓴다 (GPU-199). Gitops에 숫자를 따로 두지 않는다.
   EOT
