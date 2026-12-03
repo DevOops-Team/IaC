@@ -92,3 +92,11 @@ eks:
       clusters: [a, b, c]
       gpu_instance_types: [g4dn.xlarge]
       gpu: { a: { training: 4, spare: 1 }, b: { training: 4, spare: 1 }, c: { training: 4, spare: 1 } }
+
+# GPU-338 가격 알림: 평일 09/12/15 KST, full의 AZ별 GPU 수량으로 인스턴스 비용만 비교.
+# 3시간 테스트 + 추가 손실 1시간의 손익분기25%에 운영 여유5%p → 초기 할인 기준30%.
+# 실측 통계가 아닌 운영 가정이다. 실제 배포는 별도이며 알림이 노드를 생성·교체하지 않는다.
+gpu_price_alerts:
+  test_hours: 3
+  extra_hours: 1
+  margin_points: 5
