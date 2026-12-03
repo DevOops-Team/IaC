@@ -133,7 +133,8 @@ class Readiness:
                 print(alias + ": CPU·GitOps·MultiKueue·새 자격증명 준비 검사 통과", flush=True)
             for dep in ("dispatcher", "recovery-controller", "relocator"):
                 d = self.get(self.manager, "deployment", dep, "platform")
-                self.require(d.get("status", {}).get("availableReplicas", 0) >= d["spec"].get("replicas", 1), "관리 " + dep)
+                required = max(1, d["spec"].get("replicas", 1))
+                self.require(d.get("status", {}).get("availableReplicas", 0) >= required, "관리 " + dep)
                 if dep == "recovery-controller":
                     selector = ",".join(k + "=" + v for k, v in d["spec"]["selector"]["matchLabels"].items())
                     pods = self.k(self.manager, "-n", "platform", "get", "pods", "-l", selector)["items"]
@@ -141,7 +142,7 @@ class Readiness:
                               p.get("status", {}).get("phase") == "Running" and
                               p.get("status", {}).get("containerStatuses") and
                               all(c.get("ready", False) for c in p["status"]["containerStatuses"])]
-                    self.require(len(active) >= d["spec"].get("replicas", 1), "복구 컨트롤러 Ready")
+                    self.require(len(active) >= required, "복구 컨트롤러 Ready")
                     for pod in active:
                         for alias, expected in self.stop_tokens.items():
                             actual = self.command(["kubectl", "--kubeconfig", self.manager, "--request-timeout=20s",
