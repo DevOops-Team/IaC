@@ -86,12 +86,13 @@ class GpuPricesTests(unittest.TestCase):
             with self.assertRaises(prices.PriceUnavailable):
                 prices.ondemand_price(Client([{"PriceList": rows}]), "us-east-2", "g4dn.xlarge", NOW)
 
-    def test_render_discloses_assumptions_and_instance_only_scope(self):
+    def test_render_only_requested_summary(self):
         spot = self.current("0.30")
         result = prices.compare(Decimal("0.5"), spot, COUNTS, 3, 1, 5)
-        text = prices.render(Decimal("0.5"), spot, COUNTS, result, NOW, "g4dn.xlarge", "us-east-2")
-        for phrase in ("전체 15대", "Spot $13.50", "온디맨드 $22.50", "추가 손실 1h", "25.0%", "30.0%", "실측 통계가 아닙니다", "자동 배포·교체하지 않습니다"):
-            self.assertIn(phrase, text)
+        self.assertEqual(prices.render(COUNTS, result),
+                         "GPU 15대·3시간 기준 현재 가격 비교는:\n\n"
+                         "• *Spot: $13.50*\n• *온디맨드: $22.50*\n"
+                         "• *할인율 40.0% → 전체 Spot 추천*")
 
     def test_dry_run_failure_never_reads_webhook_or_sends_or_recommends(self):
         env = {"PRICE_REGION": "us-east-2", "INSTANCE_TYPE": "g4dn.xlarge", "AZ_NODE_COUNTS": json.dumps(COUNTS)}

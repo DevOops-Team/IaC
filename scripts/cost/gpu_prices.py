@@ -99,30 +99,16 @@ def usd(value, places=4):
     return f"${value:,.{places}f}"
 
 
-def render(od, spot, counts, result, now, instance_type, region):
-    pct = lambda x: f"{x * HUNDRED:.1f}%"
-    lines = ["*DevOops GPU 가격 비교 — 인스턴스 비용만*",
-             f"조회: {now.astimezone(KST):%Y-%m-%d %H:%M} KST · {region} · {instance_type} Linux · USD",
-             f"온디맨드 1대: {usd(od)}/시간"]
-    for zone, count in sorted(counts.items()):
-        item = spot[zone]
-        lines.append(f"• {zone}: Spot {usd(item['price'])}/대·시간 · {count}대 {usd(item['price'] * count)}/시간"
-                     f" · 할인 {pct(1 - item['price'] / od)}")
-        lines.append(f"  단가 적용 시작: {item['effective'].astimezone(KST):%m/%d %H:%M} KST (조회 시각과 다름)")
-    t, w = result["test_hours"], result["extra_hours"]
-    lines.extend([
-        f"*전체 {sum(counts.values())}대: Spot {usd(result['spot_hourly'])}/시간 ↔ 온디맨드 {usd(result['ondemand_hourly'])}/시간*",
-        f"시간당 차액(온디맨드−Spot): {usd(result['saving_hourly'])} · 전체 할인율 {pct(result['discount'])}",
-        f"{t}시간 가격 고정 가정: Spot {usd(result['spot_hourly'] * t, 2)} / 온디맨드 {usd(result['ondemand_hourly'] * t, 2)}",
-        f"Spot 추가 손실 {w}시간 포함 가정: {usd(result['spot_hourly'] * (t + w), 2)}",
-        f"*가격 기준 추천: 전체 {'Spot' if result['recommendation'] == 'SPOT' else '온디맨드'}* (혼합 추천 없음)",
-        f"기준: 테스트 {t}h + 추가 손실 {w}h → 손익분기 {pct(result['break_even'])}"
-        f" + 운영 여유 {result['margin_points']}%p = 할인 {pct(result['threshold'])} 이상이면 Spot",
-        "추가 손실 시간에도 전체 노드가 과금된다는 보수적 가정이며, 실측 통계가 아닙니다.",
-        "조회 가격 기준 추정입니다. Spot 가격·확보·유지는 보장되지 않으며 온디맨드도 할당량·용량 확인이 필요합니다.",
-        "공개 USD 단가 기준. 약정 할인·EBS·EKS·네트워크·세금·크레딧은 포함하지 않습니다. 자동 배포·교체하지 않습니다.",
+def render(counts, result):
+    t = result["test_hours"]
+    mode = "Spot" if result["recommendation"] == "SPOT" else "온디맨드"
+    return "\n".join([
+        f"GPU {sum(counts.values())}대·{t}시간 기준 현재 가격 비교는:",
+        "",
+        f"• *Spot: {usd(result['spot_hourly'] * t, 2)}*",
+        f"• *온디맨드: {usd(result['ondemand_hourly'] * t, 2)}*",
+        f"• *할인율 {result['discount'] * HUNDRED:.1f}% → 전체 {mode} 추천*",
     ])
-    return "\n".join(lines)
 
 
 def handler(event, context):
@@ -135,7 +121,7 @@ def handler(event, context):
         od = ondemand_price(pricing, region, instance_type, now)
         spot = spot_prices(ec2, instance_type, counts, now)
         result = compare(od, spot, counts, os.environ["TEST_HOURS"], os.environ["EXTRA_HOURS"], os.environ["MARGIN_POINTS"])
-        text = render(od, spot, counts, result, now, instance_type, region)
+        text = render(counts, result)
         recommendation = result["recommendation"]
     except (PriceUnavailable, ClientError, BotoCoreError):
         # API 실패를 0원/온디맨드 추천으로 처리하지 않고 오류 원문·비밀값도 보내지 않는다.
