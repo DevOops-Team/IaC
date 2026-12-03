@@ -45,6 +45,10 @@ module "eks" {
   gpu_instance_types      = local.topology.gpu_instance_types
   gpu_training_node_count = each.value.training
   gpu_spare_node_count    = each.value.spare
+  gpu_bootstrap_roles = toset([
+    for role in ["training", "spare"] : role
+    if contains(var.gpu_bootstrap_groups, "${each.key}/${role}")
+  ])
 
   depends_on = [terraform_data.require_network]
 }

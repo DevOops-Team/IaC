@@ -13,6 +13,8 @@
 #   펜싱 뒤 Argo 재생성을 멈추고 Kueue visibility APIService를 정리한다 (GPU-336).
 #   이 준비에 실패하면 destroy를 시작하지 않는다. --skip-fence도 이 정리를 건너뛰지 않는다.
 # EKS ON 마지막 단계: apply eks 뒤 펜싱 라벨(devoops/fenced)이 남아 있으면 안내가 나온다.
+#   GPU-347: 신규 GPU 그룹만 0대로 생성하고 ACTIVE 확인 뒤 목표 수량으로 증설한다.
+#   재실행 시 기존 그룹을 0대로 내리지 않는다. 교체·삭제 plan은 자동 실행하지 않는다.
 #   K8s 레포 scheduling/ops/eks_gate.py on-check <eks-x> --unfence 로 확인 뒤 지운다 (지우기 전엔 잡이 안 감)
 #
 # 사람이 고치는 값은 terraform/config/<env>.yaml 한 곳이다. 계정 · 프로파일은 코드에 없다:
@@ -313,6 +315,14 @@ for s in "${selected[@]}"; do
   fi
   case "$CMD" in
     output) tf "$s" output "${EXTRA[@]+"${EXTRA[@]}"}" ;;
+    apply)
+      if [ "$s" = eks ]; then
+        "$PYTHON" "$TF_DIR/../scripts/eks/apply_gpu_staged.py" \
+          --root "$TF_DIR/live/eks" --profile "$PROFILE" --region "$REGION" --account "$ACCOUNT" \
+          "${approve[@]+"${approve[@]}"}" -- "${ARGS[@]+"${ARGS[@]}"}" "${EXTRA[@]+"${EXTRA[@]}"}"
+      else
+        tf "$s" "$CMD" -input=false "${ARGS[@]+"${ARGS[@]}"}" "${approve[@]+"${approve[@]}"}" "${EXTRA[@]+"${EXTRA[@]}"}"
+      fi ;;
     *) tf "$s" "$CMD" -input=false "${ARGS[@]+"${ARGS[@]}"}" "${approve[@]+"${approve[@]}"}" "${EXTRA[@]+"${EXTRA[@]}"}" ;;
   esac
   [ "$s" = eks ] && unset HTTPS_PROXY
