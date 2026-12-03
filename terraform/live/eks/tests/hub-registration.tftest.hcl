@@ -56,16 +56,17 @@ mock_provider "kubernetes" {
   alias = "eks_c"
 }
 
-run "test_profile_registers_a_and_b" {
+run "spot_profile_can_register_a_and_b" {
   command = plan
 
   variables {
-    deployment_profile = "test"
+    deployment_profile = "spot"
+    cluster_count      = 2
   }
 
   assert {
     condition     = toset(keys(output.hub_registration)) == toset(["a", "b"])
-    error_message = "test 토폴로지는 EKS A/B만 등록해야 한다."
+    error_message = "2클러스터 구성는 EKS A/B만 등록해야 한다."
   }
 
   assert {
@@ -99,20 +100,20 @@ run "test_profile_registers_a_and_b" {
 
   assert {
     condition     = module.hub_eks_a[0].argocd_cluster_labels != null && length(module.hub_eks_c) == 0
-    error_message = "full이 아니면 EKS C를 등록하면 안 된다."
+    error_message = "cluster_count=2이면 EKS C를 등록하면 안 된다."
   }
 }
 
-run "full_profile_registers_c_too" {
+run "ondemand_profile_registers_c_too" {
   command = plan
 
   variables {
-    deployment_profile = "full"
+    deployment_profile = "ondemand"
   }
 
   assert {
     condition     = toset(keys(output.hub_registration)) == toset(["a", "b", "c"])
-    error_message = "full 토폴로지는 EKS A/B/C를 등록한다."
+    error_message = "3클러스터 구성는 EKS A/B/C를 등록한다."
   }
 
   assert {

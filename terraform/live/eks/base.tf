@@ -17,6 +17,10 @@ locals {
 resource "terraform_data" "require_network" {
   lifecycle {
     precondition {
+      condition     = contains([1, 2, 3], coalesce(var.cluster_count, local.cfg.eks.cluster_count))
+      error_message = "클러스터 수는 1~3이어야 한다."
+    }
+    precondition {
       condition     = local.network != null
       error_message = "base의 네트워크가 없습니다. config network.enabled: true로 base를 먼저 apply하세요."
     }

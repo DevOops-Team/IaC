@@ -143,22 +143,15 @@ class DestroyPreparationTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertFalse([x for x in calls if x['tool']=='kubectl'])
 
-    def test_apply_uses_zero_plan_then_scale_and_rerun_skips_zero(self):
-        for scenario, expected_applies in (('', 2), ('existing_gpu', 1)):
-            result, calls = self.run_case(scenario=scenario, command='apply', extra=('--topology', 'full'))
-            self.assertEqual(result.returncode, 0, result.stderr)
-            plans = [x for x in calls if x['tool']=='terraform' and 'plan' in x['args']]
-            applies = [x for x in calls if x['tool']=='terraform' and 'apply' in x['args']]
-            self.assertEqual(len(applies), expected_applies)
-            self.assertTrue(all('-var=deployment_profile=full' in x['args'] for x in plans))
-            checks = [i for i,x in enumerate(calls) if x['tool']=='aws' and 'describe-nodegroup' in x['args']]
-            if scenario == '':
-                apply_indices = [i for i,x in enumerate(calls) if x in applies]
-                self.assertLess(apply_indices[0], checks[0])
-                self.assertLess(checks[0], apply_indices[1])
-                self.assertIsNone(calls[checks[0]]['proxy'])
-            else:
-                self.assertFalse(checks)
+    def test_default_apply_prepares_zero_and_never_automatically_scales(self):
+        result, calls = self.run_case(command='apply', extra=('--topology', 'spot'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plans = [x for x in calls if x['tool']=='terraform' and 'plan' in x['args']]
+        applies = [x for x in calls if x['tool']=='terraform' and 'apply' in x['args']]
+        self.assertEqual(len(applies), 1)
+        self.assertIn('bootstrap.tfplan', applies[0]['args'][-1])
+        self.assertTrue(all('-var=deployment_profile=spot' in x['args'] for x in plans))
+        self.assertIsNone(next(x for x in calls if x['tool']=='aws' and 'describe-nodegroup' in x['args'])['proxy'])
 
 
 if __name__ == '__main__':

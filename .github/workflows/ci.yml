@@ -112,6 +112,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: bash syntax (terraform/run.sh · bootstrap/certs.sh)
         run: bash -n terraform/run.sh && bash -n bootstrap/certs.sh
+      - run: pip install PyYAML==6.0.3
       - name: EKS 삭제 준비 순서·실패 경계 (모의 CLI, 실제 자원 변경 없음)
         run: python3 -m unittest discover -s scripts/eks/tests -v
       - name: certs.sh issues CN-matching 60-day certificates (temporary PKI)

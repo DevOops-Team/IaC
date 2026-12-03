@@ -11,7 +11,8 @@ locals {
 
   # 클러스터 키 => config clusters (service_cidr · az_index) + 이 토폴로지의 GPU 수량
   clusters = {
-    for alias in local.topology.clusters : alias => merge(local.cfg.eks.clusters[alias], local.topology.gpu[alias])
+    for alias in slice(sort(keys(local.cfg.eks.clusters)), 0, coalesce(var.cluster_count, local.cfg.eks.cluster_count)) :
+    alias => merge(local.cfg.eks.clusters[alias], { training = local.cfg.eks.gpu.training, spare = local.cfg.eks.gpu.spare })
   }
 
   # SSO 관리자 역할은 계정마다 suffix가 달라 패턴으로 찾는다. 없거나 여러 개면 one()이 실패시킨다
@@ -42,7 +43,8 @@ module "eks" {
   cpu_disk_size      = local.cfg.eks.cpu.disk_size
   cpu_node_az        = try(local.azs[each.value.az_index], null)
 
-  gpu_instance_types      = local.topology.gpu_instance_types
+  gpu_capacity_type       = local.topology.capacity_type
+  gpu_instance_types      = local.cfg.eks.gpu.instance_types
   gpu_training_node_count = each.value.training
   gpu_spare_node_count    = each.value.spare
   gpu_bootstrap_roles = toset([

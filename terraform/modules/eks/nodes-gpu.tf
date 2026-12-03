@@ -74,7 +74,7 @@ resource "aws_eks_node_group" "gpu" {
   node_role_arn   = module.gpu_node_role.arn
   # 워커는 클러스터에 배정된 AZ 하나에만 둔다 (컨트롤 플레인은 여러 AZ 서브넷 사용).
   subnet_ids      = [var.private_subnet_ids[var.cpu_node_az]]
-  capacity_type   = "SPOT"
+  capacity_type   = var.gpu_capacity_type
   instance_types  = var.gpu_instance_types
   ami_type        = "AL2023_x86_64_NVIDIA"
   version         = var.kubernetes_version

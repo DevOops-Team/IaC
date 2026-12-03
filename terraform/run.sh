@@ -13,7 +13,7 @@
 #   펜싱 뒤 Argo 재생성을 멈추고 Kueue visibility APIService를 정리한다 (GPU-336).
 #   이 준비에 실패하면 destroy를 시작하지 않는다. --skip-fence도 이 정리를 건너뛰지 않는다.
 # EKS ON 마지막 단계: apply eks 뒤 펜싱 라벨(devoops/fenced)이 남아 있으면 안내가 나온다.
-#   GPU-347: 신규 GPU 그룹만 0대로 생성하고 ACTIVE 확인 뒤 목표 수량으로 증설한다.
+#   prepare: 신규 GPU를 0대로 만들고 멈춘다. start: 자격증명·GitOps 준비 검사 후 목표로 증설한다.
 #   재실행 시 기존 그룹을 0대로 내리지 않는다. 교체·삭제 plan은 자동 실행하지 않는다.
 #   K8s 레포 scheduling/ops/eks_gate.py on-check <eks-x> --unfence 로 확인 뒤 지운다 (지우기 전엔 잡이 안 감)
 #
@@ -24,13 +24,14 @@
 # 사용:
 #   terraform/run.sh plan                        # 전체 plan (state → base → eks)
 #   terraform/run.sh apply base                  # 고른 것만, 순서는 자동으로 맞춘다
-#   terraform/run.sh apply eks --topology full --proxy
+#   terraform/run.sh apply eks --topology spot --proxy
 #   terraform/run.sh destroy                     # eks만 (VPC · NAT · VPN은 config network.enabled: false로 base apply)
 #   terraform/run.sh output base -- workloads
 #   terraform/run.sh validate                    # 자격 증명 없이 문법 검사 (CI와 같음)
 #
 # 옵션:
-#   --topology NAME        config eks.topologies의 키 (test | full). 없으면 config eks.topology
+#   --topology NAME        config eks.topologies의 키 (spot | ondemand). 없으면 config eks.topology
+#   --gpu-phase NAME      prepare(기본): GPU 0대 준비 / start: 준비 검사 후 증설
 #   --proxy                eks용 SOCKS 터널(ssh -D 1080 k8s-master1)을 열고 HTTPS_PROXY를 건다
 #   --profile NAME         AWS 프로파일 (기본 devoops. 셸의 AWS_PROFILE은 무시한다)
 #   -y, --yes              계정 확인과 Terraform 승인을 건너뛴다 (-auto-approve)
@@ -80,9 +81,11 @@ network_enabled() { awk '/^network:/{n=1;next} n && /^[^ #]/{n=0} n && $1=="enab
 CMD="$1"; shift
 case "$CMD" in init|plan|apply|destroy|validate|output) ;; -h|--help|help) usage 0 ;; *) die "알 수 없는 명령: $CMD (init|plan|apply|destroy|validate|output)" ;; esac
 
-STACKS=() TOPOLOGY="" PROXY=0 YES=0 SKIP_FENCE=0 EXTRA=()
+STACKS=() TOPOLOGY="" GPU_PHASE="prepare" PROXY=0 YES=0 SKIP_FENCE=0 EXTRA=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --gpu-phase) GPU_PHASE="${2:-}"; shift 2 ;;
+    --gpu-phase=*) GPU_PHASE="${1#*=}"; shift ;;
     --topology) TOPOLOGY="${2:-}"; shift 2 ;;
     --topology=*) TOPOLOGY="${1#*=}"; shift ;;
     --proxy) PROXY=1; shift ;;
@@ -97,6 +100,7 @@ while [ $# -gt 0 ]; do
 done
 [ -f "$CONFIG" ] || die "config가 없습니다: $CONFIG"
 [ -n "$PROFILE" ] || die "--profile 값이 비었습니다"
+in_list "$GPU_PHASE" prepare start || die "--gpu-phase는 prepare 또는 start여야 합니다"
 export AWS_PROFILE="$PROFILE"
 
 # 고른 stack을 실행 순서대로 (destroy는 역순, 기본은 eks만)
@@ -197,7 +201,10 @@ stack_args() { # plan · apply · destroy에 붙일 -var-file과 사전 검사
         die "network.enabled: true에는 온프레 공인 IP가 필요합니다: TF_VAR_customer_gateway_ip 또는 live/base/terraform.local.tfvars"
       fi ;;
     eks)
-      [ -z "$TOPOLOGY" ] || ARGS+=("-var=deployment_profile=$TOPOLOGY")   # -var가 tfvars보다 우선
+      if [ -n "$TOPOLOGY" ]; then
+        in_list "$TOPOLOGY" spot ondemand || die "--topology는 spot 또는 ondemand입니다"
+        ARGS+=("-var=deployment_profile=$TOPOLOGY")
+      fi   # -var가 tfvars보다 우선
       [ -n "${TF_VAR_hub_registration:-}" ] || export TF_VAR_hub_registration="{ onprem_kubeconfig = \"$ONPREM_KUBECONFIG\" }"
       [ -f "$ONPREM_KUBECONFIG" ] || die "온프레 kubeconfig가 없습니다: ${ONPREM_KUBECONFIG} (ONPREM_KUBECONFIG로 지정)" ;;
   esac
@@ -315,10 +322,12 @@ for s in "${selected[@]}"; do
   fi
   case "$CMD" in
     output) tf "$s" output "${EXTRA[@]+"${EXTRA[@]}"}" ;;
-    apply)
+    apply|plan)
       if [ "$s" = eks ]; then
+        plan_flags=(); [ "$CMD" != plan ] || plan_flags=(--plan-only)
         "$PYTHON" "$TF_DIR/../scripts/eks/apply_gpu_staged.py" \
           --root "$TF_DIR/live/eks" --profile "$PROFILE" --region "$REGION" --account "$ACCOUNT" \
+          --phase "$GPU_PHASE" --manager-kubeconfig "$ONPREM_KUBECONFIG" "${plan_flags[@]+"${plan_flags[@]}"}" \
           "${approve[@]+"${approve[@]}"}" -- "${ARGS[@]+"${ARGS[@]}"}" "${EXTRA[@]+"${EXTRA[@]}"}"
       else
         tf "$s" "$CMD" -input=false "${ARGS[@]+"${ARGS[@]}"}" "${approve[@]+"${approve[@]}"}" "${EXTRA[@]+"${EXTRA[@]}"}"
