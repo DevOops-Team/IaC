@@ -1,3 +1,13 @@
+variable "gpu_bootstrap_groups" {
+  description = "run.sh 내부용 신규 GPU 그룹(alias/role). 직접 지정하면 기존 그룹을 축소할 수 있어 운영자는 지정하지 않는다."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for group in var.gpu_bootstrap_groups : can(regex("^[abc]/(training|spare)$", group))])
+    error_message = "초기 생성 대상은 a/training, a/spare 등 alias/role 형식이어야 한다."
+  }
+}
+
 variable "eks_admin_role_name_regex" {
   description = <<-EOT
     IAM Identity Center가 계정마다 만드는 SSO 관리자 역할(AWSReservedSSO_AdministratorAccess_<suffix>)을 찾는 패턴.
