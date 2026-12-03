@@ -102,7 +102,7 @@ jobs:
         run: terraform validate
         working-directory: ${{ matrix.dir }}
       - name: IAM 정책·GPU 토폴로지 테스트 (mock AWS, 자원 생성 없음)
-        if: matrix.dir == 'terraform/live/base' || matrix.dir == 'terraform/live/eks'
+        if: matrix.dir == 'terraform/live/base' || matrix.dir == 'terraform/live/eks' || matrix.dir == 'terraform/live/cost'
         run: terraform test
         working-directory: ${{ matrix.dir }}
 
