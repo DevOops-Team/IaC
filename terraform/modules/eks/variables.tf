@@ -116,6 +116,16 @@ variable "gpu_spare_node_count" {
   }
 }
 
+variable "gpu_bootstrap_roles" {
+  description = "신규 그룹 초기 생성에만 사용하는 역할 집합. run.sh가 plan으로 기존 그룹을 제외한 뒤 전달한다."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for role in var.gpu_bootstrap_roles : contains(["training", "spare"], role)])
+    error_message = "초기 생성 역할은 training 또는 spare여야 한다."
+  }
+}
+
 variable "gpu_disk_size" {
   description = "GPU 노드 루트 디스크 (GiB, 암호화). 학습 데이터는 S3에 둔다."
   type        = number

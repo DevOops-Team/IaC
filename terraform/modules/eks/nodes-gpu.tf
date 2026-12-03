@@ -81,8 +81,8 @@ resource "aws_eks_node_group" "gpu" {
   release_version = var.gpu_ami_release_version
 
   scaling_config {
-    min_size     = each.value
-    desired_size = each.value
+    min_size     = contains(var.gpu_bootstrap_roles, each.key) ? 0 : each.value
+    desired_size = contains(var.gpu_bootstrap_roles, each.key) ? 0 : each.value
     max_size     = each.value
   }
 

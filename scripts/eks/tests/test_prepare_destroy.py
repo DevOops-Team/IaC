@@ -17,6 +17,17 @@ def value(flag):return args[args.index(flag)+1]
 def emit(obj):print(json.dumps(obj))
 scenario=os.getenv('SCENARIO','')
 if name=='terraform':
+ if 'show' in args:
+  bootstrap='bootstrap.tfplan' in args[-1]
+  existing=scenario=='existing_gpu' or (root/'bootstrap-done').exists()
+  n=0 if bootstrap else 4
+  after={'cluster_name':'devoops-prod-eks-a','node_group_name':'devoops-prod-eks-a-gpu-training',
+         'scaling_config':[{'min_size':n,'desired_size':n,'max_size':4}],
+         'subnet_ids':['subnet-a'],'instance_types':['g4dn.xlarge'],'capacity_type':'SPOT'}
+  before=dict(after,scaling_config=[{'min_size':0,'desired_size':0,'max_size':4}]) if existing else None
+  emit({'resource_changes':[{'address':'module.eks["a"].aws_eks_node_group.gpu["training"]',
+        'change':{'actions':['update'] if existing else ['create'],'before':before,'after':after}}]})
+ if 'apply' in args and 'bootstrap.tfplan' in args[-1]:(root/'bootstrap-done').touch()
  if 'output' in args:
   names={'a':'devoops-prod-eks-a','b':'devoops-prod-eks-b'}
   emit(names if 'cluster_names' in args else ({'cluster_names':{'value':names}} if scenario!='empty' else {}))
@@ -29,6 +40,8 @@ elif name=='aws':
    print('An error occurred ('+code+') when calling the DescribeCluster operation',file=sys.stderr);sys.exit(1)
   emit({'cluster':{'name':cluster,'arn':'arn:aws:eks:us-east-2:'+('999999999999' if scenario=='account' else '123456789012')+':cluster/'+cluster,'endpoint':'https://'+cluster+'.example'}})
  elif 'update-kubeconfig' in args:Path(value('--kubeconfig')).write_text('temporary credential configuration')
+ elif 'describe-nodegroup' in args:
+  emit({'nodegroup':{'status':'ACTIVE','nodegroupArn':'arn:aws:eks:us-east-2:123456789012:nodegroup/devoops-prod-eks-a/devoops-prod-eks-a-gpu-training/id'}})
 elif name=='kubectl':
  if 'current-context' in args:print('manager')
  elif 'get' in args:
@@ -63,6 +76,7 @@ class DestroyPreparationTests(unittest.TestCase):
             (repo/'scripts/eks').mkdir(parents=True)
             (repo/'terraform/run.sh').write_text((REPO/'terraform/run.sh').read_text())
             shutil.copyfile(REPO/'scripts/eks/prepare_destroy.py', repo/'scripts/eks/prepare_destroy.py')
+            shutil.copyfile(REPO/'scripts/eks/apply_gpu_staged.py', repo/'scripts/eks/apply_gpu_staged.py')
             (repo/'terraform/config/prod.yaml').write_text('project: devoops\nenvironment: prod\nregion: us-east-2\n')
             (root/'manager').touch()
             (root/'k8s/scheduling/ops').mkdir(parents=True)
@@ -128,6 +142,23 @@ class DestroyPreparationTests(unittest.TestCase):
         result,calls=self.run_case(command='plan')
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertFalse([x for x in calls if x['tool']=='kubectl'])
+
+    def test_apply_uses_zero_plan_then_scale_and_rerun_skips_zero(self):
+        for scenario, expected_applies in (('', 2), ('existing_gpu', 1)):
+            result, calls = self.run_case(scenario=scenario, command='apply', extra=('--topology', 'full'))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            plans = [x for x in calls if x['tool']=='terraform' and 'plan' in x['args']]
+            applies = [x for x in calls if x['tool']=='terraform' and 'apply' in x['args']]
+            self.assertEqual(len(applies), expected_applies)
+            self.assertTrue(all('-var=deployment_profile=full' in x['args'] for x in plans))
+            checks = [i for i,x in enumerate(calls) if x['tool']=='aws' and 'describe-nodegroup' in x['args']]
+            if scenario == '':
+                apply_indices = [i for i,x in enumerate(calls) if x in applies]
+                self.assertLess(apply_indices[0], checks[0])
+                self.assertLess(checks[0], apply_indices[1])
+                self.assertIsNone(calls[checks[0]]['proxy'])
+            else:
+                self.assertFalse(checks)
 
 
 if __name__ == '__main__':

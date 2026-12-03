@@ -112,6 +112,29 @@ run "default_three_fixed_spot_gpu_clusters" {
   }
 }
 
+run "bootstrap_only_selected_new_roles" {
+  command = plan
+
+  variables {
+    gpu_bootstrap_groups = ["b/spare", "c/training"]
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for alias, cluster in output.eks_clusters : [
+        for role, group in cluster.gpu_node_groups :
+        group.scaling.min_size == (contains(["b/spare", "c/training"], "${alias}/${role}") ? 0 : (role == "training" ? 4 : 1)) &&
+        group.scaling.desired_size == group.scaling.min_size &&
+        group.scaling.max_size == (role == "training" ? 4 : 1) &&
+        group.az == "us-east-2${alias}" &&
+        toset(group.instance_types) == toset(["g4dn.xlarge"]) &&
+        group.capacity_type == "SPOT"
+      ]
+    ]))
+    error_message = "초기 생성 대상으로 고른 역할만 0대여야 하며 기존 그룹·최대 수량·AZ·Spot 유형은 유지해야 한다."
+  }
+}
+
 run "two_cluster_test_without_autoscaling" {
   command = plan
 

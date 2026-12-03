@@ -51,6 +51,28 @@ terraform/run.sh validate                      # 자격 증명 없이 문법 (CI
 | SOCKS 프록시 (eks) | `--proxy` (ssh -D 1080 k8s-master1) |
 | destroy 전 펜싱 (eks) | K8s 레포 `scheduling/ops/eks_gate.py` (`K8S_REPO=`, 기본은 이 레포 옆 `K8s`), kubernetes 패키지가 있는 `PYTHON=`, 온프레 kubeconfig current-context = 관리 클러스터. 못 쓸 때만 `--skip-fence` |
 
+### EKS GPU 단계별 생성 (GPU-347)
+
+`terraform/run.sh apply eks --proxy`는 목표 plan에서 **새로 생성할 GPU 그룹만** 골라
+`min=0 / desired=0 / max=목표`로 생성하고 AWS에서 `ACTIVE`를 확인한 뒤,
+정상 설정의 `min=desired=max`(학습 4·예비 1)로 증설한다. CPU·AZ·GPU 유형과 토폴로지는 그대로다.
+`plan eks`는 최종 목표를 보여 주며, apply는 초기 생성 plan과 증설 plan을 별도로 출력·검사한다.
+`-y`가 아니면 각 저장 plan의 적용을 확인받는다.
+
+- 재실행은 최신 plan에서 신규 그룹만 선택한다. 이미 존재하는 그룹은 0대로 내리지 않는다.
+  초기 생성 후 중단됐다면 다음 실행은 기존 0대 그룹의 목표 수량 적용으로 이어진다.
+- `CREATE_FAILED`의 tainted 그룹 등 삭제·교체가 들어간 plan과 기존 GPU 축소는 자동 적용하지 않는다.
+  살아 있는 노드·작업을 먼저 확인하고 별도 펜싱·복구 절차로 처리한다.
+- `gpu_bootstrap_groups`/`gpu_bootstrap_roles`는 내부 단계 제어용이다. tfvars나 수동 apply에서 지정하지 않는다.
+  **직접 Terraform apply는 이 보호 절차를 거치지 않으므로 운영은 run.sh를 사용한다.**
+- EKS apply의 추가 인자는 변수·변수 파일, `-parallelism`, `-lock-timeout`, 출력 옵션만 허용한다.
+  저장 plan 위치 인자·`-target`·`-replace`·`-destroy`·refresh/lock 우회는 거부한다.
+- 저장 plan에는 비밀값이 들어갈 수 있어 권한을 제한한 임시 디렉터리에 두고 실행 종료 시 제거한다.
+  AWS 상태 조회는 Kubernetes용 SOCKS 환경 변수를 제거하고 지정 프로파일·리전을 사용한다.
+- 그룹 생성 실패를 용량 대기와 분리하는 개선이며 **Spot 확보 속도나 15대 유지를 보장하지 않는다.**
+  증설 완료 뒤에도 Node Ready·GPU 인식·Vault 자격 갱신·`eks_gate on-check` 확인이 필요하다.
+  자동 재생성·자동 펜싱 해제·시간 초과 시 GPU 자동 삭제는 하지 않는다.
+
 ### EKS 종료 순서 (GPU-336)
 
 `destroy eks`는 **펜싱·OFF 확인 → Argo 재생성 중지 → visibility APIService 정리 → Terraform destroy** 순서로 실행한다.
