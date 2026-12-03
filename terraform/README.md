@@ -37,7 +37,7 @@ aws sso login --profile devoops
 terraform/run.sh plan                          # state → base → eks
 terraform/run.sh apply base                    # S3 · DynamoDB · Roles Anywhere · VPC
 terraform/run.sh apply eks --proxy             # EKS (base 뒤, SOCKS 프록시 · 온프레 kubeconfig 필요)
-terraform/run.sh apply eks --topology full --proxy
+terraform/run.sh apply eks --topology spot --proxy
 terraform/run.sh destroy                       # eks만 지운다 (지우기 전에 eks_gate fence로 펜싱)
 terraform/run.sh output base -- workloads      # signing helper용 ARN
 terraform/run.sh validate                      # 자격 증명 없이 문법 (CI와 같음)
@@ -51,27 +51,49 @@ terraform/run.sh validate                      # 자격 증명 없이 문법 (CI
 | SOCKS 프록시 (eks) | `--proxy` (ssh -D 1080 k8s-master1) |
 | destroy 전 펜싱 (eks) | K8s 레포 `scheduling/ops/eks_gate.py` (`K8S_REPO=`, 기본은 이 레포 옆 `K8s`), kubernetes 패키지가 있는 `PYTHON=`, 온프레 kubeconfig current-context = 관리 클러스터. 못 쓸 때만 `--skip-fence` |
 
-### EKS GPU 단계별 생성 (GPU-347)
+### 구매 방식과 GPU 실행 단계 (GPU-338)
 
-`terraform/run.sh apply eks --proxy`는 목표 plan에서 **새로 생성할 GPU 그룹만** 골라
-`min=0 / desired=0 / max=목표`로 생성하고 AWS에서 `ACTIVE`를 확인한 뒤,
-정상 설정의 `min=desired=max`(학습 4·예비 1)로 증설한다. CPU·AZ·GPU 유형과 토폴로지는 그대로다.
-`plan eks`는 최종 목표를 보여 주며, apply는 초기 생성 plan과 증설 plan을 별도로 출력·검사한다.
-`-y`가 아니면 각 저장 plan의 적용을 확인받는다.
+기본은 A/B/C 3클러스터, 클러스터당 CPU 1대와 GPU 학습 4대·예비 1대다.
+`config/prod.yaml`의 `eks.cluster_count`(1~3), `eks.gpu.training`·`spare`에서 수량을 공통 관리한다.
+구매 방식은 `--topology spot` 또는 `--topology ondemand`로 선택한다.
+설정 파일로 지정하려면 `live/eks/profiles/spot.tfvars` 또는 `ondemand.tfvars`를 쓴다.
+두 방식은 **같은 모듈·같은 prod/eks state**를 사용하며 동시에 별도 배포하지 않는다.
 
-- 재실행은 최신 plan에서 신규 그룹만 선택한다. 이미 존재하는 그룹은 0대로 내리지 않는다.
-  초기 생성 후 중단됐다면 다음 실행은 기존 0대 그룹의 목표 수량 적용으로 이어진다.
-- `CREATE_FAILED`의 tainted 그룹 등 삭제·교체가 들어간 plan과 기존 GPU 축소는 자동 적용하지 않는다.
-  살아 있는 노드·작업을 먼저 확인하고 별도 펜싱·복구 절차로 처리한다.
-- `gpu_bootstrap_groups`/`gpu_bootstrap_roles`는 내부 단계 제어용이다. tfvars나 수동 apply에서 지정하지 않는다.
-  **직접 Terraform apply는 이 보호 절차를 거치지 않으므로 운영은 run.sh를 사용한다.**
-- EKS apply의 추가 인자는 변수·변수 파일, `-parallelism`, `-lock-timeout`, 출력 옵션만 허용한다.
-  저장 plan 위치 인자·`-target`·`-replace`·`-destroy`·refresh/lock 우회는 거부한다.
-- 저장 plan에는 비밀값이 들어갈 수 있어 권한을 제한한 임시 디렉터리에 두고 실행 종료 시 제거한다.
-  AWS 상태 조회는 Kubernetes용 SOCKS 환경 변수를 제거하고 지정 프로파일·리전을 사용한다.
-- 그룹 생성 실패를 용량 대기와 분리하는 개선이며 **Spot 확보 속도나 15대 유지를 보장하지 않는다.**
-  증설 완료 뒤에도 Node Ready·GPU 인식·Vault 자격 갱신·`eks_gate on-check` 확인이 필요하다.
-  자동 재생성·자동 펜싱 해제·시간 초과 시 GPU 자동 삭제는 하지 않는다.
+```shell
+# 1. 신규 GPU 그룹은 0대로 만들고 기반·CPU·허브 등록까지만 준비한다.
+terraform/run.sh plan eks --topology spot --gpu-phase prepare --proxy
+terraform/run.sh apply eks --topology spot --gpu-phase prepare --proxy
+# 또는 --topology ondemand (CPU 구매 방식은 항상 On-Demand)
+
+# 2. 새 EKS 자격증명 발급 → Vault 원본 갱신 → VSO 동기화·마운트 확인을 마친다.
+# 자격증명은 Gitops 도구와 담당자 절차로 준비한다. 이 실행기는 Vault를 쓰지 않는다.
+
+# 3. 준비 검사 통과 후 GPU 학습4·예비1씩 증설한다.
+terraform/run.sh plan eks --topology spot --gpu-phase start --proxy
+terraform/run.sh apply eks --topology spot --gpu-phase start --proxy
+```
+
+- 기본 단계는 `prepare`다. 신규 그룹과 이미 0대인 그룹은 0대에 두고 끝나며 자동 증설하지 않는다.
+  이미 실행 중인 GPU는 내리지 않는다. CPU·기반 비용은 prepare 동안에도 발생한다.
+- `start`는 CPU Ready, CoreDNS·Kueue·JobSet controller, Argo scheduling Healthy 및 두 앱 Synced,
+  MultiKueue Active를 확인한다. GPU가 아직 없으므로 monitoring Healthy·GPU Ready는 시작 조건으로 삼지 않는다.
+- 관리 Secret의 Kueue·relocator·worker-stop 자격증명은 현재 EKS endpoint/CA 및 실제 SA 신원·권한을 검증한다.
+  복구 컨트롤러의 새 worker-stop 토큰 마운트와 관리 controller 가용성도 확인한다.
+  하나라도 실패하면 증설하지 않는다. 연결 실패 시 원문 응답·토큰은 출력하지 않는다.
+- 시작 단계는 **GPU scaling_config 증설만** 허용한다. 기반 변경이 남으면 prepare로 돌아간다.
+  준비 검사 후 최신 plan을 다시 만들고 GPU 집합·목표 수량을 확인한다.
+- `plan`도 같은 단계의 계획을 검증하며 apply·준비 검사·펜싱 변경은 하지 않는다.
+- GPU 수량 변경은 클라우드 자원만 바꾼다. Kueue quota·분산 학습 명세 등 다른 파트 설정과 일치는 별도 확인한다.
+- 기존 `deployment_profile=test/full` 입력은 `spot/ondemand`로 바꾼다. 기존 full=15대는 spot과 같은 리소스 주소다.
+  기존 test=10대 환경은 cluster_count=2를 함께 지정해야 B/C 추가·삭제가 섞이지 않는다.
+- 실행 중 Spot↔On-Demand 전환은 GPU 노드그룹 교체를 요구하므로 자동 실행하지 않는다.
+  팀 사용 종료·펜싱·종료 절차 후 선택한 구매 방식으로 재생성한다.
+  온디맨드 증액 승인은 별도이며, 요청 접수만으로 15대 사용이 가능해지지 않는다.
+- `CREATE_FAILED` 교체·삭제, 기존 GPU 축소, `-target`·`-replace`·refresh/lock 우회는 계속 거부한다.
+  직접 `terraform apply`는 이 검사를 거치지 않으므로 운영은 `run.sh`를 사용한다.
+- 저장 plan과 임시 kubeconfig는 비공개 임시 디렉터리에 두고 종료 시 제거한다.
+  실행 Python에는 `PyYAML`이 필요하다. AWS CLI·kubectl과 온프레 관리자 kubeconfig도 필요하다.
+- GPU 증설 뒤 실제 Spot 확보·Node Ready·GPU 인식·on-check는 별도 확인한다. 확보 속도나 15대 유지 보장은 아니다.
 
 ### EKS 종료 순서 (GPU-336)
 
@@ -109,8 +131,8 @@ ApplicationSet의 `preserveResourcesOnDeletion: true`, Application의 소유자�
 | --- | --- | --- |
 | 네트워크 끄기 · 켜기 (NAT · VPN 과금) | `network.enabled` (끄기 전에 `destroy eks`) | `apply base` |
 | 서브넷 · CIDR 바꾸기 | `network.cidr` · `network.subnets` | `apply base` (교체 · 재생성 주의) |
-| EKS 규모 바꾸기 | `eks.topology` 또는 `--topology`, 수량은 `eks.topologies.<이름>.gpu` | `apply eks` |
-| EKS 클러스터 하나 더 (`d`) | `eks.clusters.d` + 토폴로지의 `clusters` · `gpu`. `live/eks/hub.tf`에 provider · `hub_eks_d` 한 쌍 추가 (provider는 for_each 불가) | `apply eks` |
+| EKS 규모 바꾸기 | `eks.cluster_count`, `eks.gpu.training`·`spare` (구매 방식은 `--topology`) | `apply eks` |
+| EKS 클러스터 하나 더 (`d`) | 현재 클러스터 수는 A~C만 지원. 확장 시 수량 검증·`eks.clusters.d`· `live/eks/hub.tf`에 provider · `hub_eks_d` 한 쌍 추가 (provider는 for_each 불가) | `apply eks` |
 | 버킷 수명 주기 규칙 | `storage.<버킷>.lifecycle_rules` | `apply base` |
 | 버킷 하나 더 | `storage`에 항목 + `live/base/storage.tf`에 `module "<이름>" { source = "../../modules/s3" ... }` | `apply base` |
 | 온프레 워크로드 하나 더 | `onprem_workloads`에 이름 + `live/base/onprem-roles.tf`에 정책, 인증서 `bootstrap/certs.sh <이름>` | `apply base` |

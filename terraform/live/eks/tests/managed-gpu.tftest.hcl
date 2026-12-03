@@ -139,7 +139,8 @@ run "two_cluster_test_without_autoscaling" {
   command = plan
 
   variables {
-    deployment_profile = "test"
+    deployment_profile = "spot"
+    cluster_count      = 2
   }
 
   assert {
@@ -183,5 +184,27 @@ run "two_cluster_test_without_autoscaling" {
       cluster.cpu.scaling.min_size == 1 && cluster.cpu.scaling.desired_size == 1 && cluster.cpu.scaling.max_size == 1
     ])
     error_message = "test 두 클러스터 모두 시스템 CPU 그룹이 있어야 한다."
+  }
+}
+
+run "ondemand_three_clusters" {
+  command = plan
+  variables { deployment_profile = "ondemand" }
+  assert {
+    condition = length(output.eks_clusters) == 3 && alltrue(flatten([
+      for c in values(output.eks_clusters) : [for role, g in c.gpu_node_groups :
+        g.capacity_type == "ON_DEMAND" && toset(g.instance_types) == toset(["g4dn.xlarge"]) &&
+        g.scaling.desired_size == (role == "training" ? 4 : 1)
+      ]
+    ]))
+    error_message = "On-Demand도 A/B/C 각 학습4·예비1 및 xlarge 유형을 유지해야 한다."
+  }
+}
+run "single_cluster_numeric_override" {
+  command = plan
+  variables { cluster_count = 1 }
+  assert {
+    condition     = keys(output.eks_clusters) == ["a"]
+    error_message = "수량1은 A만 생성해야 한다."
   }
 }

@@ -78,3 +78,7 @@ admin.conf
 
 # Vault Raft snapshots contain encrypted secret data; keep backups outside Git.
 *.snap
+
+# 구매 방식만 담는 공개 프로필 (비밀값 추가 금지)
+!terraform/live/eks/profiles/spot.tfvars
+!terraform/live/eks/profiles/ondemand.tfvars

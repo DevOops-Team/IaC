@@ -74,26 +74,25 @@ network:
 # ---------------------------------------------------------------- eks
 eks:
   kubernetes_version: "1.35"
-  topology: full           # 기본 A/B/C, CPU 3 + GPU 15대. run.sh --topology test로 A/B 선택
-  onprem_cidr: 172.30.0.0/24   # EKS API에 붙는 온프레 대역 (VPN 경유)
-  cpu:                     # 클러스터마다 시스템 CPU 노드 1대 (On-Demand)
+  topology: spot           # spot 또는 ondemand. 두 구매 방식은 같은 state·모듈을 사용한다.
+  cluster_count: 3          # 1=A, 2=A/B, 3=A/B/C (클러스터마다 서로 다른 AZ)
+  onprem_cidr: 172.30.0.0/24
+  cpu:
     instance_type: t3.large
     disk_size: 30
-  clusters:                # 이름 eks-<키>. az_index: network.subnets를 정렬한 순서
+  clusters:
     a: { service_cidr: 10.100.0.0/16, az_index: 0 }
     b: { service_cidr: 10.101.0.0/16, az_index: 1 }
     c: { service_cidr: 10.102.0.0/16, az_index: 2 }
-  topologies:              # GPU는 모두 Spot, 최소 = 희망 = 최대로 고정 (ADR-25, Karpenter 없음)
-    test:                  # A/B 각각 학습 4 + 예비 1, g4dn.xlarge 총 10대 = 40 vCPU
-      clusters: [a, b]
-      gpu_instance_types: [g4dn.xlarge]
-      gpu: { a: { training: 4, spare: 1 }, b: { training: 4, spare: 1 } }
-    full:                  # A/B/C 각각 학습 4 + 예비 1, g4dn.xlarge 총 15대 = 60 vCPU
-      clusters: [a, b, c]
-      gpu_instance_types: [g4dn.xlarge]
-      gpu: { a: { training: 4, spare: 1 }, b: { training: 4, spare: 1 }, c: { training: 4, spare: 1 } }
+  gpu:                     # 두 구매 방식의 공통 수량. 기본 총 15대
+    instance_types: [g4dn.xlarge]
+    training: 4
+    spare: 1
+  topologies:
+    spot: { capacity_type: SPOT }
+    ondemand: { capacity_type: ON_DEMAND }
 
-# GPU-338 가격 알림: 평일 09/12/15 KST, full의 AZ별 GPU 수량으로 인스턴스 비용만 비교.
+# GPU-338 가격 알림: 평일 09/12/15 KST, 공통 구성의 AZ별 GPU 수량으로 인스턴스 비용만 비교.
 # 3시간 테스트 + 추가 손실 1시간의 손익분기25%에 운영 여유5%p → 초기 할인 기준30%.
 # 실측 통계가 아닌 운영 가정이다. 실제 배포는 별도이며 알림이 노드를 생성·교체하지 않는다.
 gpu_price_alerts:

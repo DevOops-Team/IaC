@@ -6,12 +6,12 @@ variable "gpu_price_schedule_enabled" {
 
 locals {
   price_name     = "${local.prefix}-gpu-prices"
-  price_topology = local.cfg.eks.topologies.full
+  price_clusters = slice(sort(keys(local.cfg.eks.clusters)), 0, local.cfg.eks.cluster_count)
   price_azs      = sort(keys(local.cfg.network.subnets))
   price_az_counts = {
-    for alias in local.price_topology.clusters :
+    for alias in local.price_clusters :
     local.price_azs[local.cfg.eks.clusters[alias].az_index] => (
-      local.price_topology.gpu[alias].training + local.price_topology.gpu[alias].spare
+      local.cfg.eks.gpu.training + local.cfg.eks.gpu.spare
     )
   }
 }
@@ -68,7 +68,7 @@ resource "aws_lambda_function" "gpu_prices" {
   environment {
     variables = {
       PRICE_REGION      = local.cfg.region
-      INSTANCE_TYPE     = one(local.price_topology.gpu_instance_types)
+      INSTANCE_TYPE     = one(local.cfg.eks.gpu.instance_types)
       AZ_NODE_COUNTS    = jsonencode(local.price_az_counts)
       TEST_HOURS        = tostring(local.cfg.gpu_price_alerts.test_hours)
       EXTRA_HOURS       = tostring(local.cfg.gpu_price_alerts.extra_hours)
@@ -78,8 +78,8 @@ resource "aws_lambda_function" "gpu_prices" {
   }
   lifecycle {
     precondition {
-      condition     = local.price_topology.gpu_instance_types == ["g4dn.xlarge"]
-      error_message = "GPU 가격 알림은 full의 단일 g4dn.xlarge 기준이다. 유형 변경 시 비교 조건도 검토해야 한다."
+      condition     = local.cfg.eks.gpu.instance_types == ["g4dn.xlarge"]
+      error_message = "GPU 가격 알림은 공통 구성의 단일 g4dn.xlarge 기준이다. 유형 변경 시 비교 조건도 검토해야 한다."
     }
   }
   depends_on = [aws_iam_role_policy.gpu_prices, aws_cloudwatch_log_group.gpu_prices]

@@ -40,6 +40,9 @@ class FakeRunner:
         if self.fail_apply:
             raise ValueError("모의 apply 실패")
 
+    def ready(self, baseline):
+        self.calls.append(("ready", set(baseline)))
+
     def active(self, item):
         self.calls.append(("active", item["address"]))
         if self.fail_active:
@@ -47,75 +50,103 @@ class FakeRunner:
 
 
 class StagedApplyTests(unittest.TestCase):
-    def execute(self, runner):
+    def execute(self, runner, phase="prepare"):
         with tempfile.TemporaryDirectory() as tmp:
-            staged.execute(runner, tmp)
+            staged.execute(runner, tmp, phase)
 
-    def test_six_new_groups_create_zero_verify_active_then_scale(self):
+    def test_prepare_creates_six_empty_groups_and_never_scales(self):
         new = [group(a, r) for a in "abc" for r in ("training", "spare")]
         empty = [group(a, r, zero=True) for a in "abc" for r in ("training", "spare")]
-        scaled = [group(a, r, ["update"], before=z["change"]["after"]) for (a, r), z in zip(
-            [(a, r) for a in "abc" for r in ("training", "spare")], empty)]
-        runner = FakeRunner([plan(*new), plan(*empty), plan(*scaled)])
+        runner = FakeRunner([plan(*new), plan(*empty)])
         self.execute(runner)
-        self.assertEqual(len([c for c in runner.calls if c[0] == "active"]), 6)
-        self.assertEqual([c[0] for c in runner.calls], ["plan", "plan", "apply"] + ["active"] * 6 + ["plan", "apply"])
+        self.assertEqual([c[0] for c in runner.calls], ["plan", "plan", "apply"] + ["active"] * 6)
 
-    def test_existing_five_and_one_new_only_new_group_is_zero(self):
+    def test_prepare_resume_holds_empty_group_without_touching_running_group(self):
         old = group(actions=["no-op"])
         old["change"]["before"] = copy.deepcopy(old["change"]["after"])
-        new = group("b", "spare")
-        empty = group("b", "spare", zero=True)
-        final = group("b", "spare", ["update"], before=empty["change"]["after"])
-        runner = FakeRunner([plan(old, new), plan(old, empty), plan(old, final)])
+        zero = group("b", zero=True)["change"]["after"]
+        target = group("b", actions=["update"], before=zero)
+        held = group("b", actions=["no-op"], before=zero, zero=True)
+        runner = FakeRunner([plan(old, target), plan(old, held)])
         self.execute(runner)
-        self.assertEqual(runner.calls[1], ("plan", {"b/spare"}))
+        self.assertEqual(runner.calls[1], ("plan", {"b/training"}))
+        self.assertEqual(len([c for c in runner.calls if c[0] == "apply"]), 1)
 
-    def test_resume_after_bootstrap_never_repeats_zero_phase(self):
-        empty = group(zero=True)["change"]["after"]
-        runner = FakeRunner([plan(group(actions=["update"], before=empty))])
-        self.execute(runner)
-        self.assertEqual([c[0] for c in runner.calls], ["plan", "apply"])
+    def test_start_requires_existing_groups_and_preflight_before_fresh_plan_apply(self):
+        target = group(actions=["update"], before=group(zero=True)["change"]["after"])
+        runner = FakeRunner([plan(target), plan(target)])
+        self.execute(runner, "start")
+        self.assertEqual([c[0] for c in runner.calls], ["plan", "ready", "plan", "apply"])
+        runner = FakeRunner([plan(group())])
+        with self.assertRaises(ValueError):self.execute(runner, "start")
+        self.assertFalse(any(c[0] == "apply" for c in runner.calls))
 
-    def test_failed_group_replacement_or_existing_shrink_is_refused_before_apply(self):
+    def test_readiness_failure_never_scales(self):
+        target = group(actions=["update"], before=group(zero=True)["change"]["after"])
+        runner = FakeRunner([plan(target)])
+        def fail(_):raise ValueError("old credentials")
+        runner.ready = fail
+        with self.assertRaises(ValueError):self.execute(runner, "start")
+        self.assertFalse(any(c[0] == "apply" for c in runner.calls))
+
+    def test_replacement_shrink_and_purchase_switch_are_refused(self):
         for bad in (group(actions=["delete", "create"]),
                     group(actions=["update"], before=group()["change"]["after"], zero=True)):
             runner = FakeRunner([plan(bad)])
-            with self.assertRaises(ValueError):
-                self.execute(runner)
+            with self.assertRaises(ValueError):self.execute(runner)
             self.assertFalse(any(c[0] == "apply" for c in runner.calls))
 
-    def test_bootstrap_must_not_zero_existing_group(self):
+    def test_bootstrap_must_not_zero_running_group(self):
         old = group(actions=["no-op"])
-        before = copy.deepcopy(old["change"]["after"])
-        old["change"]["before"] = before
-        runner = FakeRunner([plan(old, group("b")),
-                             plan(group(actions=["update"], before=before, zero=True), group("b", zero=True))])
-        with self.assertRaises(ValueError):
-            self.execute(runner)
+        before = copy.deepcopy(old["change"]["after"]);old["change"]["before"] = before
+        runner = FakeRunner([plan(old, group("b")), plan(group(actions=["update"], before=before, zero=True), group("b", zero=True))])
+        with self.assertRaises(ValueError):self.execute(runner)
         self.assertFalse(any(c[0] == "apply" for c in runner.calls))
 
-    def test_partial_failure_never_starts_scale(self):
+    def test_failed_prepare_never_scales(self):
         for fail in ("fail_apply", "fail_active"):
             runner = FakeRunner([plan(group()), plan(group(zero=True))], **{fail: True})
-            with self.assertRaises(ValueError):
-                self.execute(runner)
-            self.assertEqual(len([c for c in runner.calls if c[0] == "plan"]), 2)
+            with self.assertRaises(ValueError):self.execute(runner)
             self.assertEqual(len([c for c in runner.calls if c[0] == "apply"]), 1)
 
-    def test_changed_target_or_new_group_during_scale_is_refused(self):
-        for final in (plan(group("b")), plan(group(actions=["update"], zero=True))):
-            runner = FakeRunner([plan(group()), plan(group(zero=True)), final])
-            with self.assertRaises(ValueError):
-                self.execute(runner)
-            self.assertEqual(len([c for c in runner.calls if c[0] == "apply"]), 1)
+    def test_start_replans_and_refuses_changed_target_or_group_set(self):
+        target = group(actions=["update"], before=group(zero=True)["change"]["after"])
+        for final in (plan(), plan(group("b")), plan(group(actions=["update"], zero=True))):
+            runner = FakeRunner([plan(target), final])
+            with self.assertRaises(ValueError):self.execute(runner, "start")
+            self.assertFalse(any(c[0] == "apply" for c in runner.calls))
+
+    def test_plan_only_never_applies_checks_or_scales(self):
+        runner = FakeRunner([plan(group()), plan(group(zero=True))])
+        with tempfile.TemporaryDirectory() as tmp:
+            staged.execute(runner, tmp, "prepare", True)
+        self.assertFalse(any(c[0] in ("apply", "active", "ready") for c in runner.calls))
+        target = group(actions=["update"], before=group(zero=True)["change"]["after"])
+        runner = FakeRunner([plan(target)])
+        with tempfile.TemporaryDirectory() as tmp:
+            staged.execute(runner, tmp, "start", True)
+        self.assertEqual([c[0] for c in runner.calls], ["plan"])
+
+    def test_start_refuses_pending_base_change_before_readiness(self):
+        target = group(actions=["update"], before=group(zero=True)["change"]["after"])
+        cpu = {"address": 'module.eks["a"].aws_launch_template.cpu', "change": {"actions": ["update"], "before": {}, "after": {}}}
+        runner = FakeRunner([plan(target, cpu)])
+        with self.assertRaises(ValueError):self.execute(runner, "start")
+        self.assertFalse(any(c[0] in ("ready", "apply") for c in runner.calls))
+
+    def test_prepare_does_not_increase_existing_positive_target(self):
+        before = group()["change"]["after"]
+        before["scaling_config"] = [{"min_size": 2, "desired_size": 2, "max_size": 4}]
+        runner = FakeRunner([plan(group(actions=["update"], before=before))])
+        with self.assertRaises(ValueError):self.execute(runner)
+        self.assertFalse(any(c[0] == "apply" for c in runner.calls))
 
     def test_unsupported_options_cannot_bypass_plan_checks(self):
         for args in (["-target=x"], ["-replace=x"], ["existing.tfplan"], ["-destroy"], ["-refresh=false"],
                      ["-var=gpu_bootstrap_groups=[]"], ["-lock=false"], ["-out=x"]):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 staged.validate_args(args)
-        staged.validate_args(["-var-file=terraform.local.tfvars", "-var", "deployment_profile=full", "-parallelism=6"])
+        staged.validate_args(["-var-file=terraform.local.tfvars", "-var", "deployment_profile=spot", "-parallelism=6"])
 
     def test_active_check_rejects_wrong_account_or_state_and_strips_proxy(self):
         runner = staged.Runner(".", "devoops", "us-east-2", "123456789012", True, [])
