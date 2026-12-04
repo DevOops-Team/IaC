@@ -36,6 +36,14 @@ prepare는 신규 GPU 그룹을 min=0/desired=0/max=목표로 만들고 멈춘�
 
 start는 현재 EKS 신원, CPU와 시스템 controller, Argo 동기화, MultiKueue 연결,
 새 워커 자격증명 3종과 복구 controller 마운트를 읽기 전용으로 검증한 뒤 증설한다.
+복구 controller는 종료 중인 Pod를 제외하고 필요한 수의 Ready Pod가 있는지 확인하며,
+Ready Pod 전체의 `/etc/recovery/config.json`에 있는 `worker_stop_input.workers`의
+실제 `server`를 이번에 증설할 EKS의 AWS 조회 주소와 비교한다. 기본 replicas=3이면 3개 모두 검사한다.
+미생성 B/C는 비교 대상에 넣지 않는다. 주소 불일치·설정 누락·JSON 오류·조회 실패는 증설을 막는다.
+Vault→VSO→Secret 동기화만으로 initContainer가 만든 설정 파일은 다시 생성되지 않는다.
+불일치 시 동기화를 확인한 뒤 운영자가 `recovery-controller`를 롤아웃하고 start 검사를 다시 실행한다.
+검사는 자동 재시작이나 Secret 변경을 하지 않는다. 신규 prepare의 GPU 0대는 유지하지만,
+이미 실행 중인 GPU를 이 검사 실패 때문에 축소하지는 않는다. 실제 학습·복구 E2E는 별도다.
 GPU 없이 완료 가능한 검사만 사전 조건으로 사용한다. 자세한 항목은 [실행 문서](../README.md)를 따른다.
 Vault 원본 갱신이나 Secret 덮어쓰기는 이 실행기가 하지 않는다.
 
