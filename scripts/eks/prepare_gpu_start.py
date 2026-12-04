@@ -14,6 +14,7 @@ class Readiness:
         self.profile, self.region, self.account = profile, region, account
         self.manager = str(Path(manager).expanduser())
         self.stop_tokens = {}
+        self.stop_servers = {}
         self.direct = {k: v for k, v in os.environ.items()
                        if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
 
@@ -82,7 +83,42 @@ class Readiness:
         self.require(who["status"]["userInfo"]["username"] == identity, name + " SA 신원 불일치")
         if name.startswith("recovery-worker-stop-"):
             self.stop_tokens[alias] = safe["users"][0]["user"]["token"]
+            self.stop_servers[alias] = cluster["endpoint"]
         return path
+
+    def recovery_pods(self, deployment, required):
+        selector = ",".join(k + "=" + v for k, v in deployment["spec"]["selector"]["matchLabels"].items())
+        pods = self.k(self.manager, "-n", "platform", "get", "pods", "-l", selector)["items"]
+        active = [p for p in pods if not p["metadata"].get("deletionTimestamp") and
+                  p.get("status", {}).get("phase") == "Running" and
+                  p.get("status", {}).get("containerStatuses") and
+                  all(c.get("ready", False) for c in p["status"]["containerStatuses"])]
+        self.require(len(active) >= required, "복구 컨트롤러 Ready")
+        for pod in active:
+            prefix = ["kubectl", "--kubeconfig", self.manager, "--request-timeout=20s",
+                      "-n", "platform", "exec", pod["metadata"]["name"], "-c", "controller", "--", "cat"]
+            for alias, expected in self.stop_tokens.items():
+                actual = self.command(prefix + ["/var/run/worker-stop/" + alias + "/token"])
+                self.require(actual == expected, "복구 컨트롤러 새 토큰 마운트 대기: " + alias)
+            # initContainer가 만든 별도 스냅샷은 Secret 갱신만으로 재생성되지 않는다.
+            # 원문·JSON 파싱 오류에는 비밀값이 포함될 수 있어 출력하지 않는다.
+            raw = self.command(prefix + ["/etc/recovery/config.json"])
+            try:
+                rendered = json.loads(raw)
+                stop = rendered["worker_stop_input"]
+                self.require(stop["enabled"] is True, "복구 컨트롤러 종료 조회 비활성")
+                workers = stop["workers"]
+                self.require(isinstance(workers, dict), "복구 컨트롤러 워커 설정 형식")
+                for alias, expected in self.stop_servers.items():
+                    self.require(workers[alias]["server"] == expected,
+                                 "복구 컨트롤러 실행 설정이 현재 EKS 주소와 다릅니다: " + alias +
+                                 ". Vault/VSO 동기화 후 recovery-controller 롤아웃·재검사 필요")
+            except (ValueError, KeyError, TypeError) as error:
+                if isinstance(error, ValueError) and str(error).startswith("GPU 증설 보류:"):
+                    raise
+                raise ValueError("GPU 증설 보류: 복구 컨트롤러 실행 설정을 읽을 수 없습니다. "
+                                 "설정 생성·롤아웃 후 재검사 필요") from None
+        print("복구 컨트롤러: Ready Pod 전체의 새 토큰·실제 EKS 주소 검사 통과", flush=True)
 
     def check(self, outputs, aliases):
         names = outputs["cluster_names"]["value"]
@@ -136,16 +172,4 @@ class Readiness:
                 required = max(1, d["spec"].get("replicas", 1))
                 self.require(d.get("status", {}).get("availableReplicas", 0) >= required, "관리 " + dep)
                 if dep == "recovery-controller":
-                    selector = ",".join(k + "=" + v for k, v in d["spec"]["selector"]["matchLabels"].items())
-                    pods = self.k(self.manager, "-n", "platform", "get", "pods", "-l", selector)["items"]
-                    active = [p for p in pods if not p["metadata"].get("deletionTimestamp") and
-                              p.get("status", {}).get("phase") == "Running" and
-                              p.get("status", {}).get("containerStatuses") and
-                              all(c.get("ready", False) for c in p["status"]["containerStatuses"])]
-                    self.require(len(active) >= required, "복구 컨트롤러 Ready")
-                    for pod in active:
-                        for alias, expected in self.stop_tokens.items():
-                            actual = self.command(["kubectl", "--kubeconfig", self.manager, "--request-timeout=20s",
-                                "-n", "platform", "exec", pod["metadata"]["name"], "-c", "controller", "--",
-                                "cat", "/var/run/worker-stop/" + alias + "/token"])
-                            self.require(actual == expected, "복구 컨트롤러 새 토큰 마운트 대기: " + alias)
+                    self.recovery_pods(d, required)
