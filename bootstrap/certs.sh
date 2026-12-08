@@ -2,7 +2,7 @@
 # 온프레 워크로드가 IAM Roles Anywhere로 AWS에 붙을 때 쓰는 클라이언트 인증서를 발급한다 (GPU-171, GPU-156).
 # Terraform base root보다 먼저 실행한다: base의 Roles Anywhere trust anchor가 여기의 CA 공개 인증서(ca.pem)를 믿는다.
 #
-#   기본 대상: backend mimir loki tempo   (그 밖: recovery relocator multikueue db-backup)
+#   기본 대상: backend mimir loki tempo   (그 밖: recovery relocator multikueue db-backup site-evidence)
 #   유효기간: 60일 (--days로 바꿈)        CN: <project>-<env>-<workload>  (base 역할 trust 조건과 같음)
 #
 #   PKI 디렉터리(기본 ~/.devoops/rolesanywhere/prod, 레포 밖, 권한 700)
@@ -21,7 +21,7 @@
 # Windows용 같은 동작: scripts/rolesanywhere/New-WorkloadCertificate.ps1
 set -euo pipefail
 
-ALLOWED="backend recovery relocator multikueue db-backup mimir loki tempo"
+ALLOWED="backend recovery relocator multikueue db-backup mimir loki tempo site-evidence"
 DEFAULT="backend mimir loki tempo"
 DAYS=60
 CA_DAYS=730

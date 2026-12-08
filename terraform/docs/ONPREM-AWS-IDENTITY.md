@@ -115,6 +115,7 @@ only into their own workload, read-only and with limited Secret/RBAC access.
 | Recovery controller | recovery | onprem-recovery | fencing GetItem/UpdateItem |
 | Relocation executor | platform | onprem-relocator | GPU 학습·예비 노드그룹 인스턴스 TerminateInstances. 워커는 SA 토큰 + nodes get/list/patch, monitoring 검사 Job |
 | MultiKueue | kueue-system | onprem-multikueue | DescribeCluster eks-a/b/c |
+| Site evidence exporter | monitoring (모니터링 클러스터) | onprem-site-evidence | 읽기 전용: ec2 DescribeVpnConnections · DescribeInstances · DescribeInstanceStatus (GPU-220) |
 
 Exact Deployment and ServiceAccount names are not yet confirmed. No progress or
 events table is assumed; no guessed EC2 action is allowed. Backend must send
