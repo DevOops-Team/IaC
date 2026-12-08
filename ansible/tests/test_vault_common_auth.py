@@ -167,13 +167,13 @@ class CommonAuthTests(unittest.TestCase):
                 'kubernetes_host': 'https://monitoring-api:6443'}}}
             first, state = self.run_role(folder, initial, cert_access=True)
             self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
-            self.assertEqual(len(state['writes']), 6)
-            for service in ['tempo', 'loki', 'mimir']:
-                role = state['records'][f'auth/monitoring/role/monitoring-{service}-s3-cert-sync']
-                self.assertEqual(role['bound_service_account_names'], [f'{service}-s3-cert-sync'])
+            self.assertEqual(len(state['writes']), 8)
+            for secret in ['tempo-s3-cert', 'loki-s3-cert', 'mimir-s3-cert', 'site-evidence-cert']:
+                role = state['records'][f'auth/monitoring/role/monitoring-{secret}-sync']
+                self.assertEqual(role['bound_service_account_names'], [f'{secret}-sync'])
                 self.assertEqual(role['bound_service_account_namespaces'], ['monitoring'])
-                policy = state['records'][f'sys/policies/acl/monitoring-{service}-s3-cert-read']['policy']
-                self.assertIn(f'devoops/data/onprem/monitoring/{service}-s3-cert', policy)
+                policy = state['records'][f'sys/policies/acl/monitoring-{secret}-read']['policy']
+                self.assertIn(f'devoops/data/onprem/monitoring/{secret}"', policy)
                 self.assertNotIn('*', policy)
                 self.assertNotIn('update', policy)
             self.assertEqual(state['records']['auth/monitoring/config'], initial['records']['auth/monitoring/config'])

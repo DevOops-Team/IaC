@@ -10,7 +10,8 @@
   vars:
     vault_kubernetes_mount: monitoring
     vault_auth_update_confirmed: false
-    vault_monitoring_cert_services: [tempo, loki, mimir]
+    # Secret 이름 = KV 경로의 끝 = SA · role · policy 이름의 뿌리. S3용이 아닌 인증서(site-evidence-cert, GPU-220)도 같은 규칙으로 둔다
+    vault_monitoring_cert_secrets: [tempo-s3-cert, loki-s3-cert, mimir-s3-cert, site-evidence-cert]
   tasks:
     - name: Require explicit approval and TLS trust
       ansible.builtin.assert:
@@ -30,13 +31,13 @@
           - (monitoring_auth.stdout | from_json).data.kubernetes_host is match('^https://')
     - name: Configure each certificate's exact read policy and SA role
       ansible.builtin.include_tasks: ../../roles/vault-kubernetes-auth/tasks/service-policy.yml
-      loop: '{{ vault_monitoring_cert_services }}'
+      loop: '{{ vault_monitoring_cert_secrets }}'
       loop_control:
-        loop_var: cert_service
+        loop_var: cert_secret
       vars:
         vault_target:
           namespace: monitoring
-          name: 'monitoring-{{ cert_service }}-s3-cert-sync'
-          service_account: '{{ cert_service }}-s3-cert-sync'
-          policy: 'monitoring-{{ cert_service }}-s3-cert-read'
-          kv_path: 'onprem/monitoring/{{ cert_service }}-s3-cert'
+          name: 'monitoring-{{ cert_secret }}-sync'
+          service_account: '{{ cert_secret }}-sync'
+          policy: 'monitoring-{{ cert_secret }}-read'
+          kv_path: 'onprem/monitoring/{{ cert_secret }}'
