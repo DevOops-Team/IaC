@@ -251,6 +251,10 @@ ansible-playbook -i inventory/vault/hosts.yaml playbooks/vault/configure-vms.yml
 | tempo-s3-cert / tempo-s3-cert-sync | onprem/monitoring/tempo-s3-cert | monitoring-tempo-s3-cert-sync | monitoring-tempo-s3-cert-read |
 | loki-s3-cert / loki-s3-cert-sync | onprem/monitoring/loki-s3-cert | monitoring-loki-s3-cert-sync | monitoring-loki-s3-cert-read |
 | mimir-s3-cert / mimir-s3-cert-sync | onprem/monitoring/mimir-s3-cert | monitoring-mimir-s3-cert-sync | monitoring-mimir-s3-cert-read |
+| site-evidence-cert / site-evidence-cert-sync | onprem/monitoring/site-evidence-cert | monitoring-site-evidence-cert-sync | monitoring-site-evidence-cert-read |
+
+`site-evidence-cert`(2026-12-08, GPU-220)는 S3용이 아니라 모니터링 클러스터 `site-evidence-exporter`의 Roles Anywhere 인증서다(ec2 Describe 읽기 전용).
+기존 Secret이 없는 새 인증서라 인계가 아니라 신규 등록이고, GitOps 쪽은 `create: true`로 Secret을 만든다.
 
 각 KV에는 `client.pem`, `client.key` 문자열 전체를 원래 내용 그대로 저장한다.
 아래 전용 플레이북은 기존 monitoring 인증 설정 존재를 확인하고 정확한 경로의 read 정책과
