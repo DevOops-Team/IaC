@@ -119,6 +119,17 @@ locals {
         Resource = "${local.checkpoint_arn}/backups/db/*"
       }]
     }
+    # GPU-220: 모니터링 클러스터의 site-evidence-exporter. VPN 단절과 EKS 장애를 가르려고 VPN을 안 타는 길(AWS API)로
+    # 터널 상태 · EKS 노드 인스턴스 상태를 읽기만 한다. EC2 Describe*는 리소스 단위 제한을 지원하지 않아 Resource는 "*"
+    site-evidence = {
+      name = "site-evidence-read-only"
+      statements = [{
+        Sid      = "ReadVpnAndInstanceState"
+        Effect   = "Allow"
+        Action   = ["ec2:DescribeVpnConnections", "ec2:DescribeInstances", "ec2:DescribeInstanceStatus"]
+        Resource = "*"
+      }]
+    }
     }, {
     # Mimir · Loki · Tempo: 모니터링 버킷의 자기 prefix만
     for w in ["mimir", "loki", "tempo"] : w => {
