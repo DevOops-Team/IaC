@@ -29,4 +29,4 @@ Vault/VSO 플레이북은 기본 site.yml에 포함하지 않습니다. VSO로 �
 
 ## 온프레미스/EKS 실행 분리
 
-site.yml은 onprem/site.yml만 호출합니다. 온프레미스 bootstrap은 EKS API를 조회하거나 Secret을 쓰지 않습니다. EKS 쪽 등록(MultiKueue · Argo CD · ghcr-pull)은 Terraform `terraform/eks`가 EKS를 만들고 지울 때 함께 합니다 ([terraform/docs/EKS-HUB-REGISTRATION.md](../terraform/docs/EKS-HUB-REGISTRATION.md)).
+site.yml은 onprem/site.yml만 호출합니다. 온프레미스 bootstrap은 EKS API를 조회하거나 Secret을 쓰지 않습니다. EKS 쪽 등록(MultiKueue · Argo CD)은 Terraform `terraform/eks`가 EKS를 만들고 지울 때 함께 합니다 ([terraform/docs/EKS-HUB-REGISTRATION.md](../terraform/docs/EKS-HUB-REGISTRATION.md)).

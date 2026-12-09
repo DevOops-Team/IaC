@@ -89,7 +89,7 @@ VM 검사·설치·실제 장애 전환, 외부 DNS·pfSense 전달, API/IAM 권
 
 ## 온프레미스/EKS 실행 분리
 
-site.yml은 onprem/site.yml만 호출합니다. 온프레미스 bootstrap은 EKS API를 조회하거나 Secret을 쓰지 않습니다. EKS 쪽 등록(MultiKueue · Argo CD · ghcr-pull)은 Terraform `terraform/eks`가 EKS를 만들고 지울 때 함께 합니다 ([terraform/docs/EKS-HUB-REGISTRATION.md](../terraform/docs/EKS-HUB-REGISTRATION.md)).
+site.yml은 onprem/site.yml만 호출합니다. 온프레미스 bootstrap은 EKS API를 조회하거나 Secret을 쓰지 않습니다. EKS 쪽 등록(MultiKueue · Argo CD)은 Terraform `terraform/eks`가 EKS를 만들고 지울 때 함께 합니다 ([terraform/docs/EKS-HUB-REGISTRATION.md](../terraform/docs/EKS-HUB-REGISTRATION.md)).
 
 
 외부 진입점의 pfSense TCP443 포트 전달은 `playbooks/network/configure-pfsense-edge.yml`로 별도 적용합니다. 설치·연결 입력·단일 워커 진입점의 제한은 [EDGE.md](EDGE.md)를 확인합니다.

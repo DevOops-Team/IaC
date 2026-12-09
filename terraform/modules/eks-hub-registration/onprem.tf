@@ -5,15 +5,6 @@
 #   ③ kueue-system/<alias>-relocator-kubeconfig : relocator 전용 (relocator.tf, GPU-174)
 # EKS를 지우면 모두 지워져 MultiKueueCluster는 Inactive, Application은 사라진다.
 
-data "kubernetes_secret_v1" "onprem_ghcr_pull" {
-  provider = kubernetes.onprem
-
-  metadata {
-    name      = "ghcr-pull"
-    namespace = "platform"
-  }
-}
-
 locals {
   multikueue_kubeconfig = yamlencode({
     apiVersion = "v1"

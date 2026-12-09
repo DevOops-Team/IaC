@@ -88,4 +88,4 @@ ADR-11에 따라 개인 PC에서 `ansible/playbooks/recovery/`, `ansible/scripts
 
 ## EKS ↔ 온프레 허브 등록
 
-EKS를 만들고 지울 때 온프레 관리 클러스터 등록(Argo CD 클러스터 Secret, MultiKueue kubeconfig, EKS의 `multikueue-sa` · `argocd-manager` · `training/ghcr-pull`)도 `terraform/eks`가 함께 만들고 지웁니다. 큐 · ApplicationSet은 Gitops가 관리합니다. [허브 등록 안내](terraform/docs/EKS-HUB-REGISTRATION.md).
+EKS를 만들고 지울 때 온프레 관리 클러스터 등록(Argo CD 클러스터 Secret, MultiKueue kubeconfig, EKS의 `multikueue-sa` · `argocd-manager`)도 `terraform/eks`가 함께 만들고 지웁니다. 큐 · ApplicationSet은 Gitops가 관리합니다. [허브 등록 안내](terraform/docs/EKS-HUB-REGISTRATION.md).
