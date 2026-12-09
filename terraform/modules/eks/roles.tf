@@ -2,6 +2,19 @@
 locals {
   pod_identity  = { service = "pods.eks.amazonaws.com", actions = ["sts:AssumeRole", "sts:TagSession"] }
   node_policies = ["AmazonEKSWorkerNodePolicy", "AmazonEC2ContainerRegistryPullOnly"]
+
+  # ECR pull-through 캐시 (GPU-397, live/base/registry.tf): 처음 pull할 때 캐시 리포지토리를 노드 자격으로 만든다.
+  # PullOnly에 ecr:BatchImportUpstreamImage는 있지만 ecr:CreateRepository가 없어서 캐시 접두어로만 연다.
+  node_registry_cache_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "CreatePullThroughCacheRepositories"
+      Effect   = "Allow"
+      Action   = ["ecr:CreateRepository"]
+      Resource = var.registry_cache_repository_arns
+    }]
+  })
+  node_inline_policies = length(var.registry_cache_repository_arns) == 0 ? {} : { "registry-cache" = local.node_registry_cache_policy }
 }
 
 # EKS 컨트롤 플레인
@@ -18,6 +31,7 @@ module "cpu_node_role" {
   name             = "${var.cluster_name}-cpu-node-role"
   service          = "ec2.amazonaws.com"
   managed_policies = local.node_policies
+  inline_policies  = local.node_inline_policies
 }
 
 # GPU 노드 (학습 · 예비 그룹 공통)
@@ -26,6 +40,7 @@ module "gpu_node_role" {
   name             = "${var.cluster_name}-gpu-node-role"
   service          = "ec2.amazonaws.com"
   managed_policies = local.node_policies
+  inline_policies  = local.node_inline_policies
 }
 
 # kube-system/aws-node (VPC CNI) Pod Identity

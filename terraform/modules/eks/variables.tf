@@ -159,3 +159,9 @@ variable "gpu_capacity_type" {
     error_message = "GPU 구매 방식은 SPOT 또는 ON_DEMAND여야 한다."
   }
 }
+
+variable "registry_cache_repository_arns" {
+  description = "ECR pull-through 캐시 리포지토리 ARN 패턴 (예: arn:aws:ecr:<region>:<account>:repository/ghcr/*, live/base registry_cache). 노드가 여기에만 캐시 리포지토리를 만들 수 있다."
+  type        = list(string)
+  default     = []
+}
