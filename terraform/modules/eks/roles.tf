@@ -21,11 +21,28 @@ module "cpu_node_role" {
 }
 
 # GPU 노드 (학습 · 예비 그룹 공통)
+# ECR pull-through 캐시 (GPU-397): AmazonEC2ContainerRegistryPullOnly에 ecr:BatchImportUpstreamImage는 있지만
+# ecr:CreateRepository가 없어 처음 받는 이미지의 캐시 리포지토리를 못 만든다 → ghcr/* 로 좁혀 추가한다.
+# trainer · checkpoint(학습 Pod)와 dcgm-hostengine(GPU 노드 사이드카)이 모두 GPU 노드에서 뜬다.
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
 module "gpu_node_role" {
   source           = "./role"
   name             = "${var.cluster_name}-gpu-node-role"
   service          = "ec2.amazonaws.com"
   managed_policies = local.node_policies
+  inline_policies = {
+    "ecr-pull-through-cache" = jsonencode({
+      Version = "2012-10-17"
+      Statement = [{
+        Sid      = "CreateGhcrCacheRepositories"
+        Effect   = "Allow"
+        Action   = ["ecr:CreateRepository", "ecr:BatchImportUpstreamImage"]
+        Resource = "arn:aws:ecr:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:repository/ghcr/*"
+      }]
+    })
+  }
 }
 
 # kube-system/aws-node (VPC CNI) Pod Identity

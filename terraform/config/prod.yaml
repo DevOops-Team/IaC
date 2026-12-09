@@ -71,6 +71,14 @@ network:
     customer_gateway_asn: 65010   # pfSense BGP
     amazon_side_asn: 64512
 
+# ---------------------------------------------------------------- base: ECR pull-through 캐시 (GPU-397)
+# EKS가 ghcr.io 이미지를 <account>.dkr.ecr.<region>.amazonaws.com/ghcr/... 로 받는다. 토큰 값은 TF 밖에서 넣는다
+ecr_cache:
+  prefix: ghcr
+  upstream_registry_url: ghcr.io
+  secret_name: ecr-pullthroughcache/ghcr   # ecr-pullthroughcache/ 접두어 필수
+  keep_images: 5                            # 리포지토리마다 남길 이미지 수 (trainer 약 3.7GB/버전)
+
 # ---------------------------------------------------------------- eks
 eks:
   kubernetes_version: "1.35"
