@@ -1,5 +1,5 @@
 # EKS를 만들고 지울 때 온프레 허브(Argo CD · MultiKueue) 등록도 함께 만들고 지운다 (GPU-142).
-# EKS 안: multikueue-sa · argocd-manager · 토큰 Secret · training/ghcr-pull
+# EKS 안: multikueue-sa · argocd-manager · 토큰 Secret (이미지는 ECR 캐시, pull secret 없음)
 # 온프레:  kueue-system/<eks>-kubeconfig · argocd/cluster-<eks>
 # 실행 방법: docs/EKS-HUB-REGISTRATION.md
 
