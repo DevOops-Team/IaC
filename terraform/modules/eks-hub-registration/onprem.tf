@@ -25,15 +25,11 @@ locals {
   })
 }
 
-resource "kubernetes_secret_v1" "multikueue_kubeconfig" {
-  provider = kubernetes.onprem
-
-  metadata {
-    name      = "${var.alias}-kubeconfig"
-    namespace = "kueue-system"
-  }
-  data = {
-    kubeconfig = local.multikueue_kubeconfig
+# GPU-403: VSO가 관리하는 기존 Secret은 삭제하지 않고 Terraform 소유권만 해제한다.
+removed {
+  from = kubernetes_secret_v1.multikueue_kubeconfig
+  lifecycle {
+    destroy = false
   }
 }
 

@@ -38,8 +38,8 @@ run "preserves_node_access_and_token_auth" {
     condition = (
       kubernetes_cluster_role_binding_v1.relocator.subject[0].name == "relocator" &&
       kubernetes_cluster_role_binding_v1.relocator.subject[0].namespace == "kueue-system" &&
-      yamldecode(kubernetes_secret_v1.relocator_kubeconfig.data["kubeconfig"]).users[0].user.token == "test-service-account-token" &&
-      !contains(keys(yamldecode(kubernetes_secret_v1.relocator_kubeconfig.data["kubeconfig"]).users[0].user), "exec")
+      yamldecode(output.vault_credentials.kubeconfigs["eks-a-relocator-kubeconfig"]).users[0].user.token == "test-service-account-token" &&
+      !contains(keys(yamldecode(output.vault_credentials.kubeconfigs["eks-a-relocator-kubeconfig"]).users[0].user), "exec")
     )
     error_message = "전용 relocator SA 토큰 kubeconfig를 유지하고 AWS exec 인증을 사용하지 않아야 한다."
   }

@@ -13,7 +13,8 @@
 #   펜싱 뒤 Argo 재생성을 멈추고 Kueue visibility APIService를 정리한다 (GPU-336).
 #   이 준비에 실패하면 destroy를 시작하지 않는다. --skip-fence도 이 정리를 건너뛰지 않는다.
 # EKS ON 마지막 단계: apply eks 뒤 펜싱 라벨(devoops/fenced)이 남아 있으면 안내가 나온다.
-#   prepare: 신규 GPU를 0대로 만들고 멈춘다. start: 자격증명·GitOps 준비 검사 후 목표로 증설한다.
+#   prepare: 신규 GPU 0대 → Vault CAS·VSO·연결 확인. start: 같은 검사 후 목표로 증설한다.
+#   Vault 전용 AppRole/CA 준비: docs/EKS-VAULT-SYNC.md (GPU-403).
 #   재실행 시 기존 그룹을 0대로 내리지 않는다. 교체·삭제 plan은 자동 실행하지 않는다.
 #   K8s 레포 scheduling/ops/eks_gate.py on-check <eks-x> --unfence 로 확인 뒤 지운다 (지우기 전엔 잡이 안 감)
 #
@@ -43,7 +44,8 @@
 #   CA_CERT=~/.devoops/rolesanywhere/<env>/ca.pem  (base의 Roles Anywhere CA 공개 인증서)
 #   ONPREM_KUBECONFIG=~/.kube/devoops-onprem.yaml   (eks 허브 등록, destroy 전 펜싱. current-context가 관리 클러스터)
 #   K8S_REPO=<이 레포 옆>/K8s                        (destroy 전 펜싱에 쓰는 eks_gate.py가 있는 K8s 레포)
-#   PYTHON=python3                                 (kubernetes 패키지가 설치된 파이썬)
+#   PYTHON=python3                                 (kubernetes · PyYAML 설치된 파이썬)
+#   VAULT_ADDR · VAULT_CACERT · VAULT_TLS_SERVER_NAME / 전용 AppRole: docs/EKS-VAULT-SYNC.md
 #   TF_PLUGIN_CACHE_DIR=~/.terraform.d/plugin-cache (provider 공유 캐시)
 #   TF_VAR_*                                       (그 밖의 변수)
 #   <root>/terraform.local.tfvars가 있으면 자동으로 -var-file로 넘긴다 (Git 제외, 예: customer_gateway_ip).

@@ -1,6 +1,7 @@
 """GPU 증설 전 읽기 전용 검사. 관리자·SA 토큰과 API 응답 본문은 출력하지 않는다."""
 import base64
 import json
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -15,6 +16,7 @@ class Readiness:
         self.manager = str(Path(manager).expanduser())
         self.stop_tokens = {}
         self.stop_servers = {}
+        self.stop_ca = {}
         self.direct = {k: v for k, v in os.environ.items()
                        if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
 
@@ -52,6 +54,9 @@ class Readiness:
     def credential(self, temp, alias, cluster, name, namespace, identity):
         secret = self.get(self.manager, "secret", name, namespace)
         data = {k: base64.b64decode(v).decode() for k, v in secret["data"].items()}
+        return self.credential_values(temp, alias, cluster, name, data, identity)
+
+    def credential_values(self, temp, alias, cluster, name, data, identity):
         if "kubeconfig" in data:
             try:
                 config = yaml.safe_load(data["kubeconfig"])
@@ -84,6 +89,7 @@ class Readiness:
         if name.startswith("recovery-worker-stop-"):
             self.stop_tokens[alias] = safe["users"][0]["user"]["token"]
             self.stop_servers[alias] = cluster["endpoint"]
+            self.stop_ca[alias] = data["ca.crt"]
         return path
 
     def recovery_pods(self, deployment, required):
@@ -94,31 +100,43 @@ class Readiness:
                   p.get("status", {}).get("containerStatuses") and
                   all(c.get("ready", False) for c in p["status"]["containerStatuses"])]
         self.require(len(active) >= required, "복구 컨트롤러 Ready")
+        # Use the controller's actual credential loader, including one AtomicWriter generation.
+        # Return hashes and HTTP status codes only. Never return configuration or token text.
+        probe = r"""
+import hashlib, json
+from integrations.worker_stop import WorkerAPI
+config = json.load(open('/etc/recovery/config.json'))['worker_stop_input']
+assert config['enabled'] is True
+api = WorkerAPI(config['workers'])
+result = {}
+for alias in __import__('sys').argv[1:]:
+    url, token, ca, version = api._credentials(alias)
+    statuses = [api.get(alias, path)[0] for path in (
+        '/api/v1/namespaces/training/pods',
+        '/apis/kueue.x-k8s.io/v1beta2/namespaces/training/workloads',
+        '/apis/jobset.x-k8s.io/v1alpha2/namespaces/training/jobsets/devoops-credential-readiness-probe')]
+    assert api.credential_version(alias) == version
+    result[alias] = {'server': url.geturl(), 'token': hashlib.sha256(token.encode()).hexdigest(),
+                     'ca': hashlib.sha256(ca.encode()).hexdigest(), 'statuses': statuses}
+print(json.dumps(result))
+"""
         for pod in active:
             prefix = ["kubectl", "--kubeconfig", self.manager, "--request-timeout=20s",
-                      "-n", "platform", "exec", pod["metadata"]["name"], "-c", "controller", "--", "cat"]
-            for alias, expected in self.stop_tokens.items():
-                actual = self.command(prefix + ["/var/run/worker-stop/" + alias + "/token"])
-                self.require(actual == expected, "복구 컨트롤러 새 토큰 마운트 대기: " + alias)
-            # initContainer가 만든 별도 스냅샷은 Secret 갱신만으로 재생성되지 않는다.
-            # 원문·JSON 파싱 오류에는 비밀값이 포함될 수 있어 출력하지 않는다.
-            raw = self.command(prefix + ["/etc/recovery/config.json"])
+                      "-n", "platform", "exec", pod["metadata"]["name"], "-c", "controller", "--",
+                      "python", "-c", probe, *sorted(self.stop_tokens)]
             try:
-                rendered = json.loads(raw)
-                stop = rendered["worker_stop_input"]
-                self.require(stop["enabled"] is True, "복구 컨트롤러 종료 조회 비활성")
-                workers = stop["workers"]
-                self.require(isinstance(workers, dict), "복구 컨트롤러 워커 설정 형식")
-                for alias, expected in self.stop_servers.items():
-                    self.require(workers[alias]["server"] == expected,
-                                 "복구 컨트롤러 실행 설정이 현재 EKS 주소와 다릅니다: " + alias +
-                                 ". Vault/VSO 동기화 후 recovery-controller 롤아웃·재검사 필요")
-            except (ValueError, KeyError, TypeError) as error:
-                if isinstance(error, ValueError) and str(error).startswith("GPU 증설 보류:"):
-                    raise
-                raise ValueError("GPU 증설 보류: 복구 컨트롤러 실행 설정을 읽을 수 없습니다. "
-                                 "설정 생성·롤아웃 후 재검사 필요") from None
-        print("복구 컨트롤러: Ready Pod 전체의 새 토큰·실제 EKS 주소 검사 통과", flush=True)
+                result = json.loads(self.command(prefix))
+                for alias, token in self.stop_tokens.items():
+                    item = result[alias]
+                    self.require(item['server'] == self.stop_servers[alias] and
+                                 item['token'] == hashlib.sha256(token.strip().encode()).hexdigest() and
+                                 item['ca'] == hashlib.sha256(self.stop_ca[alias].encode()).hexdigest(),
+                                 "복구 컨트롤러 새 주소·CA·토큰 마운트 대기: " + alias)
+                    self.require(item['statuses'][:2] == [200, 200] and item['statuses'][2] in (200, 404),
+                                 "복구 컨트롤러 실제 종료조회 API 실패: " + alias)
+            except (KeyError, TypeError, json.JSONDecodeError):
+                raise ValueError("GPU 증설 보류: 복구 컨트롤러 실제 인증 조회 결과를 확인할 수 없습니다") from None
+        print("복구 컨트롤러: Ready Pod 전체의 실제 주소·CA·토큰·종료조회 통과", flush=True)
 
     def check(self, outputs, aliases):
         names = outputs["cluster_names"]["value"]
