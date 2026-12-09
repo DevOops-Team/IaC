@@ -40,6 +40,9 @@ class FakeRunner:
         if self.fail_apply:
             raise ValueError("모의 apply 실패")
 
+    def sync_credentials(self):
+        self.calls.append(("sync",))
+
     def ready(self, baseline):
         self.calls.append(("ready", set(baseline)))
 
@@ -59,7 +62,7 @@ class StagedApplyTests(unittest.TestCase):
         empty = [group(a, r, zero=True) for a in "abc" for r in ("training", "spare")]
         runner = FakeRunner([plan(*new), plan(*empty)])
         self.execute(runner)
-        self.assertEqual([c[0] for c in runner.calls], ["plan", "plan", "apply"] + ["active"] * 6)
+        self.assertEqual([c[0] for c in runner.calls], ["plan", "plan", "apply"] + ["active"] * 6 + ["sync"])
 
     def test_prepare_resume_holds_empty_group_without_touching_running_group(self):
         old = group(actions=["no-op"])
@@ -76,7 +79,7 @@ class StagedApplyTests(unittest.TestCase):
         target = group(actions=["update"], before=group(zero=True)["change"]["after"])
         runner = FakeRunner([plan(target), plan(target)])
         self.execute(runner, "start")
-        self.assertEqual([c[0] for c in runner.calls], ["plan", "ready", "plan", "apply"])
+        self.assertEqual([c[0] for c in runner.calls], ["plan", "sync", "ready", "plan", "apply"])
         runner = FakeRunner([plan(group())])
         with self.assertRaises(ValueError):self.execute(runner, "start")
         self.assertFalse(any(c[0] == "apply" for c in runner.calls))
@@ -88,6 +91,14 @@ class StagedApplyTests(unittest.TestCase):
         runner.ready = fail
         with self.assertRaises(ValueError):self.execute(runner, "start")
         self.assertFalse(any(c[0] == "apply" for c in runner.calls))
+
+    def test_failed_vault_sync_blocks_readiness_and_gpu_start(self):
+        target = group(actions=["update"], before=group(zero=True)["change"]["after"])
+        runner = FakeRunner([plan(target)])
+        def fail(): raise ValueError("CAS conflict")
+        runner.sync_credentials = fail
+        with self.assertRaises(ValueError): self.execute(runner, "start")
+        self.assertFalse(any(c[0] in ("ready", "apply") for c in runner.calls))
 
     def test_replacement_shrink_and_purchase_switch_are_refused(self):
         for bad in (group(actions=["delete", "create"]),
@@ -120,7 +131,7 @@ class StagedApplyTests(unittest.TestCase):
         runner = FakeRunner([plan(group()), plan(group(zero=True))])
         with tempfile.TemporaryDirectory() as tmp:
             staged.execute(runner, tmp, "prepare", True)
-        self.assertFalse(any(c[0] in ("apply", "active", "ready") for c in runner.calls))
+        self.assertFalse(any(c[0] in ("apply", "active", "ready", "sync") for c in runner.calls))
         target = group(actions=["update"], before=group(zero=True)["change"]["after"])
         runner = FakeRunner([plan(target)])
         with tempfile.TemporaryDirectory() as tmp:

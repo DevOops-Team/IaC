@@ -77,6 +77,13 @@ class DestroyPreparationTests(unittest.TestCase):
             (repo/'terraform/run.sh').write_text((REPO/'terraform/run.sh').read_text())
             shutil.copyfile(REPO/'scripts/eks/prepare_destroy.py', repo/'scripts/eks/prepare_destroy.py')
             shutil.copyfile(REPO/'scripts/eks/apply_gpu_staged.py', repo/'scripts/eks/apply_gpu_staged.py')
+            # Mock the network sync boundary here; real CAS/VSO behavior has separate tests.
+            (repo/'scripts/eks/sync_vault_credentials.py').write_text(
+                'import json,os\nfrom pathlib import Path\n'
+                'def record(name):\n'
+                ' with (Path(os.environ["FIXTURE"])/"calls.jsonl").open("a") as f: f.write(json.dumps({"tool": name, "args": []})+"\\n")\n'
+                'class Vault:\n def request(self,*args): record("vault-preflight")\n'
+                'class Sync:\n def __init__(self,*args): pass\n def run(self,*args): record("vault-sync")\n')
             (repo/'terraform/config/prod.yaml').write_text('project: devoops\nenvironment: prod\nregion: us-east-2\n')
             (root/'manager').touch()
             (root/'k8s/scheduling/ops').mkdir(parents=True)
@@ -150,6 +157,7 @@ class DestroyPreparationTests(unittest.TestCase):
         applies = [x for x in calls if x['tool']=='terraform' and 'apply' in x['args']]
         self.assertEqual(len(applies), 1)
         self.assertIn('bootstrap.tfplan', applies[0]['args'][-1])
+        self.assertEqual(len([x for x in calls if x['tool']=='vault-sync']), 1)
         self.assertTrue(all('-var=deployment_profile=spot' in x['args'] for x in plans))
         self.assertIsNone(next(x for x in calls if x['tool']=='aws' and 'describe-nodegroup' in x['args'])['proxy'])
 

@@ -130,6 +130,11 @@ class Runner:
             raise ValueError("사용자가 적용을 취소했습니다")
         self.tf(["apply", "-input=false", str(path)])
 
+    def sync_credentials(self):
+        from sync_vault_credentials import Sync
+        outputs = json.loads(self.tf(["output", "-json"], capture=True))
+        Sync(self.profile, self.region, self.account, self.manager).run(outputs)
+
     def ready(self, baseline):
         from prepare_gpu_start import Readiness
         outputs = json.loads(self.tf(["output", "-json"], capture=True))
@@ -176,6 +181,7 @@ def execute(runner, temp, phase="prepare", plan_only=False):
         if plan_only:
             print("-- start 목표 plan 확인. 준비 검사·증설은 실행하지 않았습니다", flush=True)
             return
+        runner.sync_credentials()
         runner.ready(baseline)
         # 준비 검사 동안 설정·state가 바뀌었을 수 있으므로 새 plan을 다시 검증한다.
         target = runner.plan(final_path)
@@ -211,6 +217,7 @@ def execute(runner, temp, phase="prepare", plan_only=False):
         if plan_only:
             return
         runner.apply(final_path, "기존 GPU 수량 유지 · 기반 설정")
+    runner.sync_credentials()
     print("-- prepare 완료. 신규·대기 GPU는 0대 유지. 자격증명·GitOps 준비 후 --gpu-phase start로 증설하세요", flush=True)
 
 
@@ -233,6 +240,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="devoops-gpu-staged-") as temp:
         runner = Runner(a.root, a.profile, a.region, a.account, a.yes, args)
         runner.manager = a.manager_kubeconfig
+        if not a.plan_only:
+            # Verify local dependencies and Vault authentication BEFORE changing AWS infrastructure.
+            from sync_vault_credentials import Vault
+            Vault().request("GET", "auth/token/lookup-self")
         execute(runner, temp, a.phase, a.plan_only)
 
 
