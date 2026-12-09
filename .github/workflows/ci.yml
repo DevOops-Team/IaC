@@ -161,6 +161,8 @@ jobs:
         run: pip install pyyaml boto3
       - name: AWS 비용 집계 (외부 호출 없음)
         run: python -m unittest discover -s scripts/cost/tests -v
+      - name: DNS 기본 upstream·자기 참조 방지·조건부 zone 보존
+        run: python -m unittest discover -s scripts/dns/tests -v
       - name: Cloudflare DNS 계획 테스트
         run: python -m unittest discover -s tests -v
         working-directory: ansible/roles/cloudflare-provider
