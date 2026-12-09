@@ -115,3 +115,9 @@ output "hub_registration" {
     }
   }
 }
+
+output "vault_worker_credentials" {
+  description = "run.sh의 Vault CAS 동기화 입력. 비밀값 출력 금지."
+  sensitive   = true
+  value       = { for alias, m in local.hub_registrations : alias => m.vault_credentials }
+}

@@ -1,6 +1,8 @@
 # EKS ↔ 온프레 허브 등록 (GPU-142)
 
-`terraform/live/eks`가 EKS를 만들 때 온프레 관리 클러스터(허브)에 그 EKS를 함께 등록하고, EKS를 지울 때 등록도 함께 지운다. 2026-11-12 GPU-127 E2E 때 스크립트로 직접 등록해 동작을 확인한 형식을 그대로 옮겼다. GPU-126 계약과 이름이 다른 부분(SA `multikueue-sa`)은 이 문서를 따른다.
+> GPU-403 이후: kubeconfig와 종료조회 자격증명은 `run.sh`가 검증 후 Vault CAS 갱신하고 VSO가 관리 Secret에 반영한다. 기존 Secret은 Terraform state에서 삭제 없이 소유권만 해제한다. 최초 AppRole·VSO 인계와 실행 명령은 [EKS-VAULT-SYNC.md](EKS-VAULT-SYNC.md)를 따른다.
+
+`terraform/live/eks`가 EKS를 만들 때 온프레 관리 클러스터(허브)에 그 EKS를 함께 등록하고, EKS를 지울 때 Argo 등록도 정리한다. Vault/VSO 소유 kubeconfig Secret은 Terraform이 삭제하지 않는다. 2026-11-12 GPU-127 E2E 때 스크립트로 직접 등록해 동작을 확인한 형식을 그대로 옮겼다. GPU-126 계약과 이름이 다른 부분(SA `multikueue-sa`)은 이 문서를 따른다.
 
 ## 무엇이 만들어지나
 
@@ -13,11 +15,11 @@
 | EKS | SA `kube-system/argocd-manager` + `cluster-admin`, 토큰 Secret `kube-system/argocd-manager-token` | 온프레 Argo CD가 Kueue · JobSet 차트(CRD · 웹훅)를 설치 |
 | EKS | SA `kueue-system/relocator`, ClusterRole `relocator-nodes`(노드 get · list · patch) + Binding, 토큰 Secret `kueue-system/relocator` | GPU 노드 cordon·taint 전용. 옛 Pod·JobSet·Workload 조회는 복구 컨트롤러 전용 SA가 담당 (GPU-303·318) |
 | EKS | Role `monitoring/relocator-node-check`(jobs get · create, pods list, ConfigMap `gpu-check-job-template` get) + Binding → SA `kueue-system/relocator` | straggler 격리 노드 검사 Job 생성 · 결과(Pod 종료 코드) 확인 (GPU-341). 검사 Job 틀은 Monitoring 레포 |
-| 온프레 | `kueue-system/<eks>-kubeconfig` (키 `kubeconfig`) | Gitops `MultiKueueCluster <eks>` |
-| 온프레 | `kueue-system/<eks>-relocator-kubeconfig` (키 `kubeconfig`) | relocator (`RELOCATOR_KUBECONFIG_SECRET`). 없으면 relocator가 MultiKueue Secret으로 대신해 cordon이 403 |
+| 온프레(VSO) | `kueue-system/<eks>-kubeconfig` (키 `kubeconfig`) | Gitops `MultiKueueCluster <eks>` |
+| 온프레(VSO) | `kueue-system/<eks>-relocator-kubeconfig` (키 `kubeconfig`) | relocator (`RELOCATOR_KUBECONFIG_SECRET`). 없으면 relocator가 MultiKueue Secret으로 대신해 cordon이 403 |
 | 온프레 | `argocd/cluster-<eks>` (라벨 `argocd.argoproj.io/secret-type: cluster`, `devoops.site/gpu-worker: "true"`) | ApplicationSet `gpu-eks-scheduling`이 Kueue 0.20.4 · JobSet 0.13.0 · 워커 큐를 배포 (GPU-133) |
 
-토큰은 만료 없는 `service-account-token` Secret이다(ADR-9). 등록이 끝나면 사람 손 없이 `gpu-eks-scheduling-<eks>`가 Synced/Healthy, `MultiKueueCluster <eks>`가 Connected=True가 된다.
+토큰은 만료 없는 `service-account-token` Secret이다(ADR-9). 최초 Vault 권한·VSO 인계를 마친 뒤 등록이 끝나면 `gpu-eks-scheduling-<eks>`가 Synced/Healthy, `MultiKueueCluster <eks>`가 Connected=True가 된다.
 
 노드그룹 대수만 바꿀 때(ADR-25)는 엔드포인트 · CA · 토큰이 그대로라 등록은 바뀌지 않는다.
 

@@ -109,31 +109,31 @@ resource "kubernetes_secret_v1" "relocator_token" {
   wait_for_service_account_token = true
 }
 
-# 온프레: relocator Deployment가 읽는 kubeconfig (relocator 토큰만). EKS를 지우면 함께 지워진다.
-resource "kubernetes_secret_v1" "relocator_kubeconfig" {
-  provider = kubernetes.onprem
+# 온프레 kubeconfig는 VSO가 유지한다. EKS를 내려도 목적지 Secret은 Terraform이 지우지 않는다.
+# 기존 온프레 Secret을 보존하고 VSO로 소유권을 넘긴다.
+removed {
+  from = kubernetes_secret_v1.relocator_kubeconfig
+  lifecycle {
+    destroy = false
+  }
+}
 
-  metadata {
-    name      = "${var.alias}-relocator-kubeconfig"
-    namespace = "kueue-system"
-  }
-  data = {
-    kubeconfig = yamlencode({
-      apiVersion = "v1"
-      kind       = "Config"
-      clusters = [{
-        name    = var.alias
-        cluster = { server = var.cluster_endpoint, certificate-authority-data = var.cluster_ca_data }
-      }]
-      users = [{
-        name = "${var.alias}-relocator"
-        user = { token = kubernetes_secret_v1.relocator_token.data["token"] }
-      }]
-      contexts = [{
-        name    = var.alias
-        context = { cluster = var.alias, user = "${var.alias}-relocator" }
-      }]
-      current-context = var.alias
-    })
-  }
+locals {
+  relocator_kubeconfig = yamlencode({
+    apiVersion = "v1"
+    kind       = "Config"
+    clusters = [{
+      name    = var.alias
+      cluster = { server = var.cluster_endpoint, certificate-authority-data = var.cluster_ca_data }
+    }]
+    users = [{
+      name = "${var.alias}-relocator"
+      user = { token = kubernetes_secret_v1.relocator_token.data["token"] }
+    }]
+    contexts = [{
+      name    = var.alias
+      context = { cluster = var.alias, user = "${var.alias}-relocator" }
+    }]
+    current-context = var.alias
+  })
 }
