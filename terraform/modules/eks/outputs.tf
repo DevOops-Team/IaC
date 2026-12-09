@@ -69,3 +69,13 @@ output "admin_access_policy_association_id" {
   description = "관리자 Access Entry 연결 ID. 허브 등록이 이 값이 생긴 뒤에 시작한다."
   value       = aws_eks_access_policy_association.admin.id
 }
+
+output "node_registry_cache_policy" {
+  description = "노드 역할의 ECR pull-through 캐시 인라인 정책 JSON (GPU-397)."
+  value       = local.node_registry_cache_policy
+}
+
+output "node_role_inline_policies" {
+  description = "노드 역할별 인라인 정책 이름 => JSON."
+  value       = { cpu = local.node_inline_policies, gpu = local.node_inline_policies }
+}

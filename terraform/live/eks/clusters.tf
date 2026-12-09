@@ -30,7 +30,9 @@ module "eks" {
 
   checkpoint_bucket_arn = local.base.checkpoint_bucket.arn
   fencing_table_arn     = local.base.fencing_table.arn
-  admin_role_arn        = local.eks_admin_role_arn
+  # 노드가 ECR pull-through 캐시 리포지토리를 만들 곳 (live/base/registry.tf, GPU-397)
+  registry_cache_repository_arns = ["arn:aws:ecr:${local.region}:${local.account_id}:repository/${local.cfg.registry_cache.prefix}/*"]
+  admin_role_arn                 = local.eks_admin_role_arn
   onprem_access_roles = {
     multikueue = { principal_arn = local.base.onprem_role_arns["multikueue"], kubernetes_groups = ["devoops:multikueue"] }
   }
