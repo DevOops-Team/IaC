@@ -49,3 +49,11 @@ output "workloads" {
   description = "signing helper 설정용 ARN (자격 증명 아님)."
   value       = module.rolesanywhere.workloads
 }
+
+output "registry_cache" {
+  description = "EKS 이미지 캐시 (GPU-397). EKS 이미지 주소 = <uri_prefix>/devoops-team/<이미지>."
+  value = {
+    uri_prefix = "${local.account_id}.dkr.ecr.${local.region}.amazonaws.com/${aws_ecr_pull_through_cache_rule.ghcr.ecr_repository_prefix}"
+    secret_arn = aws_secretsmanager_secret.registry_cache.arn
+  }
+}
