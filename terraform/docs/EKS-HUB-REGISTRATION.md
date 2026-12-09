@@ -11,7 +11,6 @@
 | EKS | Namespace `kueue-system`, `training` | 아래 SA · Secret이 Argo CD보다 먼저 필요. 라벨 · 어노테이션은 Argo가 관리 |
 | EKS | SA `kueue-system/multikueue-sa`, ClusterRole `multikueue-sa-role` + Binding, 토큰 Secret `kueue-system/multikueue-sa` | MultiKueue가 JobSet · Workload를 만들고 dispatcher가 용량을 읽음. Gitops `devoops-dispatcher-read`가 읽기 권한을 더함 |
 | EKS | SA `kube-system/argocd-manager` + `cluster-admin`, 토큰 Secret `kube-system/argocd-manager-token` | 온프레 Argo CD가 Kueue · JobSet 차트(CRD · 웹훅)를 설치 |
-| EKS | `training/ghcr-pull` | 비공개 trainer · checkpoint 이미지. 값은 온프레 `platform/ghcr-pull`을 그대로 복사 |
 | EKS | SA `kueue-system/relocator`, ClusterRole `relocator-nodes`(노드 get · list · patch) + Binding, 토큰 Secret `kueue-system/relocator` | GPU 노드 cordon·taint 전용. 옛 Pod·JobSet·Workload 조회는 복구 컨트롤러 전용 SA가 담당 (GPU-303·318) |
 | EKS | Role `monitoring/relocator-node-check`(jobs get · create, pods list, ConfigMap `gpu-check-job-template` get) + Binding → SA `kueue-system/relocator` | straggler 격리 노드 검사 Job 생성 · 결과(Pod 종료 코드) 확인 (GPU-341). 검사 Job 틀은 Monitoring 레포 |
 | 온프레 | `kueue-system/<eks>-kubeconfig` (키 `kubeconfig`) | Gitops `MultiKueueCluster <eks>` |
@@ -30,7 +29,7 @@ EKS API는 private endpoint만 열려 있어 개인 PC에서 바로 닿지 않�
 # 1) AWS SSO (EKS 관리자 Access Entry = AdministratorAccess 역할, 토큰은 aws eks get-token)
 aws sso login --profile devoops
 
-# 2) 온프레 kubeconfig: 172.30.0.120:6443, argocd · kueue-system Secret 쓰기 + platform/ghcr-pull 읽기
+# 2) 온프레 kubeconfig: 172.30.0.120:6443, argocd · kueue-system Secret 쓰기
 #    기본 경로 ~/.kube/devoops-onprem.yaml (hub_registration.onprem_kubeconfig로 바꿀 수 있음)
 ssh k8s-master1 'cat ~/.kube/config' > ~/.kube/devoops-onprem.yaml && chmod 600 ~/.kube/devoops-onprem.yaml
 
@@ -49,7 +48,8 @@ terraform/run.sh apply eks --proxy        # base가 먼저 있어야 한다 (eks
 ## 보안
 
 - 두 토큰과 kubeconfig가 state에 남는다. state 버킷은 SSE-S3 · 버전 관리 · HTTPS 전용이다(`docs/STATE-BACKEND.md`). 로컬 plan 파일도 비밀값을 담으니 공유하지 않는다.
-- 온프레 쪽은 지금 관리자 kubeconfig를 쓴다. `argocd` · `kueue-system` Secret 쓰기와 `platform/ghcr-pull` 읽기만 되는 전용 계정으로 바꾸는 것은 후속 작업이다.
+- EKS 이미지는 ECR pull-through 캐시에서 노드 역할로 받는다. 예전 `training` · `monitoring/ghcr-pull`은 GPU-401에서 지웠다(`docs/REGISTRY-CACHE.md`).
+- 온프레 쪽은 지금 관리자 kubeconfig를 쓴다. `argocd` · `kueue-system` Secret 쓰기만 되는 전용 계정으로 바꾸는 것은 후속 작업이다.
 
 ## 이 레포 밖에서 함께 필요한 것
 
