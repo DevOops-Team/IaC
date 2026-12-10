@@ -15,6 +15,15 @@
       - item.policy is match('^[a-z0-9-]+$')
       - item.kv_path is match('^onprem/[a-z0-9-]+/[a-z0-9-]+$')
   loop: '{{ vault_common_targets }}'
+- name: Validate existing-policy role identities
+  ansible.builtin.assert:
+    that:
+      - item.namespace is match('^[a-z0-9-]+$')
+      - item.name is match('^[a-z0-9-]+$')
+      - item.service_account is match('^[a-z0-9-]+$')
+      - item.policy is match('^[a-z0-9-]+$')
+      - (item.token_ttl | int) > 0 and (item.token_max_ttl | int) >= (item.token_ttl | int)
+  loop: '{{ vault_existing_policy_roles | default([]) }}'
 - name: Verify unsealed Vault and TLS trust without using an authentication token
   ansible.builtin.uri:
     url: '{{ vault_external_addr }}/v1/sys/health'
@@ -93,6 +102,12 @@
   loop_control:
     loop_var: vault_target
     label: '{{ vault_target.namespace }}/{{ vault_target.name }}'
+- name: Bind existing policies to service identities (policy text unchanged)
+  ansible.builtin.include_tasks: existing-policy-role.yml
+  loop: '{{ vault_existing_policy_roles | default([]) }}'
+  loop_control:
+    loop_var: vault_role
+    label: '{{ vault_role.namespace }}/{{ vault_role.name }} → {{ vault_role.policy }}'
 - name: Install public Vault CA in each destination namespace
   ansible.builtin.command:
     argv: [kubectl, --context, '{{ manager_context }}', apply, -f, '-']
