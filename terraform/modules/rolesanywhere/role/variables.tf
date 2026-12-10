@@ -25,3 +25,9 @@ variable "policy_json" {
   type    = string
   default = null
 }
+
+variable "managed_policy_arns" {
+  description = "붙일 AWS 관리형 정책 ARN (인라인 정책 10KB 한도를 넘는 읽기 권한 등)."
+  type        = list(string)
+  default     = []
+}

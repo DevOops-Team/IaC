@@ -63,6 +63,12 @@ variable "admin_role_arn" {
   type        = string
 }
 
+variable "runner_admin_role_arn" {
+  description = "클러스터 관리자 권한을 받을 eks-switch Job 역할 (온프레 infra-runner, GPU-414). null이면 만들지 않는다."
+  type        = string
+  default     = null
+}
+
 
 variable "cpu_instance_type" {
   description = "시스템 CPU 노드 인스턴스 유형."

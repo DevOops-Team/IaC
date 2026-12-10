@@ -33,6 +33,7 @@ module "eks" {
   # 노드가 ECR pull-through 캐시 리포지토리를 만들 곳 (live/base/registry.tf, GPU-397)
   registry_cache_repository_arns = ["arn:aws:ecr:${local.region}:${local.account_id}:repository/${local.cfg.registry_cache.prefix}/*"]
   admin_role_arn                 = local.eks_admin_role_arn
+  runner_admin_role_arn          = try(local.base.onprem_role_arns["infra-runner"], null)
   onprem_access_roles = {
     multikueue = { principal_arn = local.base.onprem_role_arns["multikueue"], kubernetes_groups = ["devoops:multikueue"] }
   }

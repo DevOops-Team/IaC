@@ -130,6 +130,77 @@ locals {
         Resource = "*"
       }]
     }
+    # GPU-414 eks-switch Job: run.sh로 base 네트워크(VPC · NAT · VPN)와 EKS를 켜고 끈다.
+    # 읽기(plan의 refresh)는 관리형 ReadOnlyAccess. 쓰기는 네트워크 · EKS와 그 IAM 역할(이름 <prefix>-eks-*)만.
+    # S3 · DynamoDB · Roles Anywhere · 온프레 역할 등 base의 나머지는 바꿀 수 없다: 그쪽에 차이가 생기면 apply가 권한 오류로 멈춘다.
+    infra-runner = {
+      name = "eks-switch-network-and-eks"
+      statements = [
+        {
+          Sid    = "Network"
+          Effect = "Allow"
+          Action = [
+            "ec2:CreateVpc", "ec2:DeleteVpc", "ec2:ModifyVpcAttribute",
+            "ec2:CreateSubnet", "ec2:DeleteSubnet", "ec2:ModifySubnetAttribute",
+            "ec2:CreateRouteTable", "ec2:DeleteRouteTable", "ec2:AssociateRouteTable", "ec2:DisassociateRouteTable",
+            "ec2:CreateRoute", "ec2:DeleteRoute", "ec2:ReplaceRoute",
+            "ec2:CreateInternetGateway", "ec2:DeleteInternetGateway", "ec2:AttachInternetGateway", "ec2:DetachInternetGateway",
+            "ec2:AllocateAddress", "ec2:ReleaseAddress", "ec2:AssociateAddress", "ec2:DisassociateAddress",
+            "ec2:CreateNatGateway", "ec2:DeleteNatGateway",
+            "ec2:CreateVpnGateway", "ec2:DeleteVpnGateway", "ec2:AttachVpnGateway", "ec2:DetachVpnGateway",
+            "ec2:EnableVgwRoutePropagation", "ec2:DisableVgwRoutePropagation",
+            "ec2:CreateCustomerGateway", "ec2:DeleteCustomerGateway",
+            "ec2:CreateVpnConnection", "ec2:DeleteVpnConnection", "ec2:ModifyVpnConnectionOptions", "ec2:ModifyVpnTunnelOptions",
+            "ec2:CreateVpnConnectionRoute", "ec2:DeleteVpnConnectionRoute",
+            "ec2:CreateVpcEndpoint", "ec2:DeleteVpcEndpoints", "ec2:ModifyVpcEndpoint",
+            "ec2:CreateSecurityGroup", "ec2:DeleteSecurityGroup",
+            "ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress",
+            "ec2:RevokeSecurityGroupIngress", "ec2:RevokeSecurityGroupEgress",
+            "ec2:ModifySecurityGroupRules", "ec2:UpdateSecurityGroupRuleDescriptionsIngress",
+            "ec2:CreateLaunchTemplate", "ec2:CreateLaunchTemplateVersion", "ec2:ModifyLaunchTemplate", "ec2:DeleteLaunchTemplate",
+            "ec2:RunInstances", "ec2:CreateTags", "ec2:DeleteTags",
+          ]
+          Resource  = "*"
+          Condition = { StringEquals = { "aws:RequestedRegion" = local.region } }
+        },
+        {
+          # 클러스터 · 노드그룹 · 애드온 · 접근 항목 · Pod Identity
+          Sid       = "Eks"
+          Effect    = "Allow"
+          Action    = "eks:*"
+          Resource  = "*"
+          Condition = { StringEquals = { "aws:RequestedRegion" = local.region } }
+        },
+        {
+          # modules/eks/roles.tf가 만드는 클러스터 · 노드 · vpc-cni · trainer 역할만
+          Sid    = "EksRoles"
+          Effect = "Allow"
+          Action = [
+            "iam:CreateRole", "iam:DeleteRole", "iam:TagRole", "iam:UntagRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy",
+            "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:AttachRolePolicy", "iam:DetachRolePolicy",
+            "iam:PassRole",
+          ]
+          Resource = "arn:aws:iam::${local.account_id}:role/${local.name_prefix}-eks-*"
+        },
+        {
+          Sid      = "EksServiceLinkedRoles"
+          Effect   = "Allow"
+          Action   = "iam:CreateServiceLinkedRole"
+          Resource = "*"
+          Condition = { StringEquals = { "iam:AWSServiceName" = [
+            "eks.amazonaws.com", "eks-nodegroup.amazonaws.com", "autoscaling.amazonaws.com", "spot.amazonaws.com",
+          ] } }
+        },
+        {
+          # Terraform state 읽기 · 쓰기 · 잠금 파일 (base · eks state만)
+          Sid    = "TerraformState"
+          Effect = "Allow"
+          Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+          Resource = [for k in ["base", "eks"] :
+          "arn:aws:s3:::${local.name_prefix}-tfstate-${local.account_id}-${local.region}/${local.cfg.environment}/${k}/*"]
+        },
+      ]
+    }
     }, {
     # Mimir · Loki · Tempo: 모니터링 버킷의 자기 prefix만
     for w in ["mimir", "loki", "tempo"] : w => {
@@ -172,6 +243,8 @@ module "rolesanywhere" {
     for w in local.cfg.onprem_workloads : w => {
       policy_name = try(local.onprem_policies[w].name, null)
       policy_json = try(jsonencode({ Version = "2012-10-17", Statement = local.onprem_policies[w].statements }), null)
+      # infra-runner는 plan이 base · eks 전체를 읽으므로 읽기 전용 관리형 정책을 함께 붙인다 (GPU-414)
+      managed_policy_arns = w == "infra-runner" ? ["arn:aws:iam::aws:policy/ReadOnlyAccess"] : []
     }
   }
 }
