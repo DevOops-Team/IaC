@@ -13,4 +13,6 @@ module "role" {
   )
   policy_name = each.value.policy_name
   policy_json = each.value.policy_json
+
+  managed_policy_arns = each.value.managed_policy_arns
 }

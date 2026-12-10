@@ -48,8 +48,10 @@ elif a[0] == 'write':
     path = a[1]
     body = json.loads(sys.stdin.read())
     if '/role/' in path:
-        body['token_ttl'] = 600
-        body['token_max_ttl'] = 3600
+        # Vault는 TTL을 초로 돌려준다 ('10m' → 600). 숫자로 넘긴 값은 그대로
+        secs = {'10m': 600, '1h': 3600}
+        body['token_ttl'] = secs.get(body.get('token_ttl'), body.get('token_ttl', 600))
+        body['token_max_ttl'] = secs.get(body.get('token_max_ttl'), body.get('token_max_ttl', 3600))
     s.setdefault('records', {})[path] = body
     s.setdefault('writes', []).append(path)
 else:
@@ -132,6 +134,8 @@ class CommonAuthTests(unittest.TestCase):
                 ('eks-c-kubeconfig', 'kueue-system'),
                 ('eks-c-relocator-kubeconfig', 'kueue-system'),
                 ('recovery-worker-stop-eks-c', 'platform'),
+                ('eks-runner-aws-identity', 'infra-runner'),
+                ('eks-runner-pfsense', 'infra-runner'),
             ]
             expected_writes = ['auth/onprem/config']
             for service, _ in targets:
@@ -154,12 +158,36 @@ class CommonAuthTests(unittest.TestCase):
                     '  capabilities = ["read"]\n'
                     '}'
                 ))
-            self.assertEqual(sorted(state['ca_namespaces']), ['data-system', 'kueue-system', 'platform'])
+            self.assertEqual(sorted(state['ca_namespaces']), ['data-system', 'infra-runner', 'kueue-system', 'platform'])
             writes = list(state['writes'])
             second, state = self.run_role(folder, state)
             self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
             self.assertEqual(state['writes'], writes)
             self.assertTrue(all(not p.startswith('devoops/') for p in writes))
+
+    def test_existing_policy_role_binds_only_when_policy_exists(self):
+        # GPU-414: eks-runner는 이미 있는 eks-credentials-sync 정책에 연결만 한다. 정책이 없으면 건너뛴다
+        with tempfile.TemporaryDirectory() as folder:
+            first, state = self.run_role(folder, {})
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            self.assertNotIn('auth/onprem/role/eks-runner', state['writes'])
+            self.assertNotIn('sys/policies/acl/eks-credentials-sync', state['writes'])
+
+        with tempfile.TemporaryDirectory() as folder:
+            policy = {'sys/policies/acl/eks-credentials-sync': {'policy': 'path "x" {}'}}
+            first, state = self.run_role(folder, {'records': dict(policy)})
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            role = state['records']['auth/onprem/role/eks-runner']
+            self.assertEqual(role['bound_service_account_names'], ['eks-runner'])
+            self.assertEqual(role['bound_service_account_namespaces'], ['infra-runner'])
+            self.assertEqual(role['token_policies'], ['eks-credentials-sync'])
+            self.assertEqual((role['token_ttl'], role['token_max_ttl']), (3600, 7200))
+            self.assertNotIn('sys/policies/acl/eks-credentials-sync', state['writes'])   # 정책 내용은 그대로
+            writes = list(state['writes'])
+            second, state = self.run_role(folder, state)
+            self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+            self.assertEqual(state['writes'], writes)   # 두 번째 실행은 바꾸지 않는다
+            self.assertEqual(state['records']['sys/policies/acl/eks-credentials-sync'], policy['sys/policies/acl/eks-credentials-sync'])
 
     def test_monitoring_cert_roles_do_not_change_auth_or_secret_values(self):
         with tempfile.TemporaryDirectory() as folder:

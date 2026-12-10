@@ -29,6 +29,7 @@ class TerraformHookTests(unittest.TestCase):
             (root/'main.tf').write_text('''variable "network_enabled" { default = true }
 locals {
  cfg = { network = { enabled = var.network_enabled } }
+ network_enabled = var.network_enabled
  region = "us-east-2"
  account_id = "123456789012"
 }

@@ -66,7 +66,7 @@ registry_cache:
 
 # ---------------------------------------------------------------- base: 온프레 → AWS 인증
 # 워크로드 목록. 인증서 CN = <prefix>-<이름> (bootstrap/certs.sh). 권한은 live/base/onprem-roles.tf
-onprem_workloads: [backend, recovery, relocator, multikueue, db-backup, mimir, loki, tempo, site-evidence]
+onprem_workloads: [backend, recovery, relocator, multikueue, db-backup, mimir, loki, tempo, site-evidence, infra-runner]
 
 # ---------------------------------------------------------------- base: 네트워크
 network:

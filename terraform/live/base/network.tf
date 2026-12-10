@@ -1,7 +1,7 @@
 # VPC 일체 (modules/vpc). config network.enabled: false면 만들지 않는다 (NAT · VPN 과금).
 module "vpc" {
   source = "../../modules/vpc"
-  count  = local.cfg.network.enabled ? 1 : 0
+  count  = local.network_enabled ? 1 : 0
 
   name_prefix = local.name_prefix
   cidr        = local.cfg.network.cidr

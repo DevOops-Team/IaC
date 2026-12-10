@@ -28,7 +28,8 @@ variable "additional_ca_certificates" {
 variable "workloads" {
   description = "워크로드 이름 => 인라인 정책(이름 · JSON). 정책이 없으면 역할 · profile만 만든다."
   type = map(object({
-    policy_name = optional(string)
-    policy_json = optional(string)
+    policy_name         = optional(string)
+    policy_json         = optional(string)
+    managed_policy_arns = optional(list(string), []) # AWS 관리형 정책 (예: ReadOnlyAccess, GPU-414 infra-runner)
   }))
 }

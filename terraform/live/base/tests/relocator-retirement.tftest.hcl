@@ -33,7 +33,7 @@ run "relocator_has_termination_only_identity" {
     error_message = "relocator 역할·profile은 기존 인증서 CN과 연결돼야 한다."
   }
   assert {
-    condition     = toset(keys(module.rolesanywhere.role_arns)) == toset(["backend", "recovery", "relocator", "multikueue", "db-backup", "mimir", "loki", "tempo", "site-evidence"])
+    condition     = toset(keys(module.rolesanywhere.role_arns)) == toset(["backend", "recovery", "relocator", "multikueue", "db-backup", "mimir", "loki", "tempo", "site-evidence", "infra-runner"])
     error_message = "다른 워크로드 역할은 유지해야 한다."
   }
   assert {
