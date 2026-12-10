@@ -37,11 +37,11 @@ eks-switch (Deployment 1개, Ingress 없음 — Tailscale · 내부 IP만)
 | aws-auth sidecar | `aws-signing-helper serve` (Backend와 같은 방식). 인증서 CN `devoops-prod-infra-runner` |
 | AWS 역할 | `devoops-prod-onprem-infra-runner` (IaC base `onprem-roles.tf`): 관리형 ReadOnlyAccess + 네트워크 · EKS · `devoops-prod-eks-*` 역할 · state 쓰기. 각 EKS에는 이 역할의 클러스터 관리자 접근 항목이 생긴다 |
 | Vault 로그인 | Kubernetes 인증 mount `onprem`, role `eks-runner` → 기존 정책 `eks-credentials-sync` (토큰 1시간, 최대 2시간). ansible `vault-kubernetes-auth`의 `vault_existing_policy_roles` |
-| Vault → Secret (VSO) | `devoops/onprem/infra-runner/eks-runner-aws-identity` (client.pem · client.key · trust_anchor_arn · profile_arn · role_arn), `devoops/onprem/infra-runner/eks-runner-pfsense` (vpn.json · ssh_config · identity 키) |
-| 환경 | `VAULT_ADDR` · `VAULT_CACERT` · `VAULT_TLS_SERVER_NAME` · `VAULT_K8S_ROLE=eks-runner` · `TF_VAR_customer_gateway_ip` |
-| CA | ConfigMap → `/etc/eks-switch/ca/ca.pem`(primary), 그 밖의 `<이름>.pem`은 추가 trust anchor |
+| Vault → Secret (VSO) | `devoops/onprem/infra-runner/eks-runner-aws-identity` (client.pem · client.key · trust_anchor_arn · profile_arn · role_arn · ca.pem · v2.pem · customer_gateway_ip), `devoops/onprem/infra-runner/eks-runner-pfsense` (vpn.json · ssh_config · identity 키). 공개 레포에 계정 ID · 공인 IP를 두지 않으려고 모두 Vault에서 받는다 |
+| 환경 | `VAULT_ADDR=https://vault.devoops.internal:8200` · `VAULT_CACERT`(Secret `vault-vm-ca`) · `VAULT_TLS_SERVER_NAME` · `VAULT_K8S_ROLE=eks-runner` · `TF_VAR_customer_gateway_ip`(Secret) |
+| CA | Secret → `/etc/eks-switch/ca/ca.pem`(primary = legacy CA), `v2.pem`(추가 anchor v2 = prod CA). 파일 이름이 anchor 이름이다 |
 | pfSense | Secret → `/etc/eks-switch/pfsense/vpn.json`. JSON 안의 `ssh_config` · `identity_file`은 같은 마운트 안 경로 |
-| `HOME` · `TF_PLUGIN_CACHE_DIR` | emptyDir (이미지 루트는 읽기 전용) |
+| `HOME` · `TF_PLUGIN_CACHE_DIR` | emptyDir (이미지 루트는 읽기 전용). runner.sh가 이미지의 IaC를 `$HOME/work/IaC`(`WORK_DIR`)로 복사해 실행한다 (terraform init이 `.terraform`을 써야 함) |
 
 웹 Deployment 환경 변수: `NAMESPACE`(기본 infra-runner) · `JOB_TEMPLATE`(기본 /etc/eks-switch/job.yaml) ·
 `RUNNER_IMAGE`(비우면 템플릿 그대로) · `LISTEN`(기본 0.0.0.0:8080).

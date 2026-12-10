@@ -12,11 +12,10 @@
 #   PFSENSE_JSON: pfSense VPN 동기화 설정 (기본 /etc/eks-switch/pfsense/vpn.json, 켜기에 필요)
 #   CA_DIR: Roles Anywhere CA 공개 인증서 (ca.pem 필수, 그 밖의 *.pem은 추가 anchor 이름=파일 이름)
 #   TF_VAR_customer_gateway_ip: 온프레 pfSense 공인 IP (network on에 필요)
+#   WORK_DIR: IaC를 복사해 실행할 쓰기 가능한 경로 (기본 $HOME/work, emptyDir)
 set -euo pipefail
 
 IAC_DIR="${IAC_DIR:-/opt/devoops/IaC}"
-RUN="$IAC_DIR/terraform/run.sh"
-CONFIG="$IAC_DIR/terraform/config/${ENVIRONMENT:-prod}.yaml"
 ACTION="${ACTION:-}" CLUSTER_COUNT="${CLUSTER_COUNT:-2}" TOPOLOGY="${TOPOLOGY:-spot}"
 NODE_WAIT_SECONDS="${NODE_WAIT_SECONDS:-1200}"
 
@@ -28,6 +27,13 @@ case "$ACTION" in on|off) ;; *) die "ACTION은 on 또는 off: '${ACTION}'" ;; es
 case "$CLUSTER_COUNT" in 1|2|3) ;; *) die "CLUSTER_COUNT는 1~3: '${CLUSTER_COUNT}'" ;; esac
 case "$TOPOLOGY" in spot|ondemand) ;; *) die "TOPOLOGY는 spot 또는 ondemand: '${TOPOLOGY}'" ;; esac
 ALIASES=(a b c); ALIASES=("${ALIASES[@]:0:$CLUSTER_COUNT}")
+
+# 이미지의 IaC(root 소유, 읽기 전용 루트)는 terraform init이 .terraform을 못 만든다 → 쓰기 가능한 곳(emptyDir)에 복사해 쓴다
+WORK_DIR="${WORK_DIR:-$HOME/work}"
+mkdir -p "$WORK_DIR" && rm -rf "$WORK_DIR/IaC" && cp -R "$IAC_DIR" "$WORK_DIR/IaC" || die "IaC를 ${WORK_DIR}에 복사하지 못함 (쓰기 가능한 emptyDir인지 확인)"
+IAC_DIR="$WORK_DIR/IaC"
+RUN="$IAC_DIR/terraform/run.sh"
+CONFIG="$IAC_DIR/terraform/config/${ENVIRONMENT:-prod}.yaml"
 
 # ---------- 관리 클러스터 kubeconfig (ServiceAccount 토큰) ----------
 SA=/var/run/secrets/kubernetes.io/serviceaccount
