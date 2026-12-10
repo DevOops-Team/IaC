@@ -1,0 +1,10 @@
+# eks-switch 이미지 빌드 컨텍스트 (GPU-414). 로컬 전용 값 · 캐시는 넣지 않는다
+**/.terraform
+**/terraform.local.tfvars
+**/*.tfstate
+**/*.tfstate.*
+**/__pycache__
+**/.venv
+ansible/
+bootstrap/
+.git
