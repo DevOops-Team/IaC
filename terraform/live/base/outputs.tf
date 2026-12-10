@@ -1,7 +1,7 @@
 # live/eks가 terraform_remote_state로 읽는다. 이름을 바꾸면 live/eks도 같이 고친다.
 output "network" {
   description = "VPC · 서브넷 · VPN ID. network.enabled가 false면 null."
-  value = local.cfg.network.enabled ? {
+  value = local.network_enabled ? {
     vpc_id             = module.vpc[0].vpc_id
     public_subnet_ids  = module.vpc[0].public_subnet_ids
     private_subnet_ids = module.vpc[0].private_subnet_ids

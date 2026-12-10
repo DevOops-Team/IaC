@@ -10,7 +10,7 @@ variable "vpn_sync" {
 }
 
 resource "terraform_data" "vpn_sync" {
-  count = local.cfg.network.enabled && var.vpn_sync.enabled ? 1 : 0
+  count = local.network_enabled && var.vpn_sync.enabled ? 1 : 0
 
   triggers_replace = {
     vpn_id          = module.vpc[0].vpn_connection_id
