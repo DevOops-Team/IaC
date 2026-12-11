@@ -1,4 +1,12 @@
 # SSO 관리자 역할: 클러스터 관리자 (Terraform · 허브 등록이 이 권한으로 API를 호출)
+resource "aws_eks_access_entry" "operator" {
+  for_each          = var.operator_access_roles
+  cluster_name      = aws_eks_cluster.this.name
+  principal_arn     = each.value
+  kubernetes_groups = ["devoops:observability-readers"]
+  type              = "STANDARD"
+}
+
 resource "aws_eks_access_entry" "admin" {
   cluster_name  = aws_eks_cluster.this.name
   principal_arn = var.admin_role_arn

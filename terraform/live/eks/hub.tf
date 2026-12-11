@@ -53,6 +53,9 @@ module "hub_eks_a" {
   count              = contains(keys(local.clusters), "a") ? 1 : 0
   source             = "../../modules/eks-hub-registration"
   alias              = "eks-a"
+  cluster_name       = module.eks["a"].cluster_name
+  aws_region         = local.region
+  operator_usernames = module.eks["a"].operator_usernames
   cluster_endpoint   = module.eks["a"].cluster_endpoint
   cluster_ca_data    = module.eks["a"].cluster_certificate_authority_data
   admin_access_ready = module.eks["a"].admin_access_policy_association_id
@@ -69,6 +72,9 @@ module "hub_eks_b" {
   count              = contains(keys(local.clusters), "b") ? 1 : 0
   source             = "../../modules/eks-hub-registration"
   alias              = "eks-b"
+  cluster_name       = module.eks["b"].cluster_name
+  aws_region         = local.region
+  operator_usernames = module.eks["b"].operator_usernames
   cluster_endpoint   = module.eks["b"].cluster_endpoint
   cluster_ca_data    = module.eks["b"].cluster_certificate_authority_data
   admin_access_ready = module.eks["b"].admin_access_policy_association_id
@@ -85,6 +91,9 @@ module "hub_eks_c" {
   count              = contains(keys(local.clusters), "c") ? 1 : 0
   source             = "../../modules/eks-hub-registration"
   alias              = "eks-c"
+  cluster_name       = module.eks["c"].cluster_name
+  aws_region         = local.region
+  operator_usernames = module.eks["c"].operator_usernames
   cluster_endpoint   = module.eks["c"].cluster_endpoint
   cluster_ca_data    = module.eks["c"].cluster_certificate_authority_data
   admin_access_ready = module.eks["c"].admin_access_policy_association_id
