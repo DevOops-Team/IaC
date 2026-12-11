@@ -66,8 +66,8 @@ output "api_access_rule_id" {
 }
 
 output "admin_access_policy_association_id" {
-  description = "관리자 Access Entry 연결 ID. 허브 등록이 이 값이 생긴 뒤에 시작한다."
-  value       = aws_eks_access_policy_association.admin.id
+  description = "관리자 권한 연결(SSO · runner)이 반영된 뒤 생기는 ID. 허브 등록이 이 값이 생긴 뒤에 시작한다 (GPU-414)."
+  value       = terraform_data.admin_access_ready.id
 }
 
 output "node_registry_cache_policy" {
