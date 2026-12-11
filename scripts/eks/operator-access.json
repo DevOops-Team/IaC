@@ -3,10 +3,7 @@
     "apiVersion": "rbac.authorization.k8s.io/v1",
     "kind": "ClusterRole",
     "metadata": {
-      "name": "devoops-observability-node-read",
-      "labels": {
-        "app.kubernetes.io/managed-by": "terraform-operator-access"
-      }
+      "name": "devoops-observability-node-read"
     },
     "rules": [
       {
@@ -29,10 +26,7 @@
     "apiVersion": "rbac.authorization.k8s.io/v1",
     "kind": "ClusterRoleBinding",
     "metadata": {
-      "name": "devoops-observability-view",
-      "labels": {
-        "app.kubernetes.io/managed-by": "terraform-operator-access"
-      }
+      "name": "devoops-observability-view"
     },
     "roleRef": {
       "apiGroup": "rbac.authorization.k8s.io",
@@ -51,10 +45,7 @@
     "apiVersion": "rbac.authorization.k8s.io/v1",
     "kind": "ClusterRoleBinding",
     "metadata": {
-      "name": "devoops-observability-node-read",
-      "labels": {
-        "app.kubernetes.io/managed-by": "terraform-operator-access"
-      }
+      "name": "devoops-observability-node-read"
     },
     "roleRef": {
       "apiGroup": "rbac.authorization.k8s.io",
@@ -73,10 +64,7 @@
     "apiVersion": "admissionregistration.k8s.io/v1",
     "kind": "ValidatingAdmissionPolicy",
     "metadata": {
-      "name": "devoops-monitoring-fault-pods",
-      "labels": {
-        "app.kubernetes.io/managed-by": "terraform-operator-access"
-      }
+      "name": "devoops-monitoring-fault-pods"
     },
     "spec": {
       "failurePolicy": "Fail",
@@ -169,10 +157,7 @@
     "apiVersion": "admissionregistration.k8s.io/v1",
     "kind": "ValidatingAdmissionPolicyBinding",
     "metadata": {
-      "name": "devoops-monitoring-fault-pods",
-      "labels": {
-        "app.kubernetes.io/managed-by": "terraform-operator-access"
-      }
+      "name": "devoops-monitoring-fault-pods"
     },
     "spec": {
       "policyName": "devoops-monitoring-fault-pods",
@@ -195,10 +180,7 @@
     "kind": "Role",
     "metadata": {
       "name": "devoops-monitoring-fault-pods",
-      "namespace": "monitoring",
-      "labels": {
-        "app.kubernetes.io/managed-by": "terraform-operator-access"
-      }
+      "namespace": "monitoring"
     },
     "rules": [
       {
@@ -270,10 +252,7 @@
     "kind": "RoleBinding",
     "metadata": {
       "name": "devoops-monitoring-fault-pods",
-      "namespace": "monitoring",
-      "labels": {
-        "app.kubernetes.io/managed-by": "terraform-operator-access"
-      }
+      "namespace": "monitoring"
     },
     "roleRef": {
       "apiGroup": "rbac.authorization.k8s.io",
