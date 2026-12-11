@@ -8,6 +8,24 @@ variable "alias" {
   }
 }
 
+variable "operator_usernames" {
+  description = "운영자 Access Entry username. 비어 있으면 운영자 등록을 생략한다(독립 모듈 시험용)."
+  type        = map(string)
+  default     = {}
+}
+
+variable "cluster_name" {
+  description = "운영자 RBAC 설치 때 AWS에서 CA·endpoint를 대조할 EKS 이름."
+  type        = string
+  default     = ""
+}
+
+variable "aws_region" {
+  type        = string
+  description = "대상 EKS 리전."
+  default     = "us-east-2"
+}
+
 variable "cluster_endpoint" {
   description = "온프레 Secret에 넣을 EKS private API 주소."
   type        = string

@@ -11,6 +11,11 @@ output "cluster_name" {
   value = aws_eks_cluster.this.name
 }
 
+output "operator_usernames" {
+  description = "EKS가 만든 STS 세션 기반 운영자 username. fault 쓰기는 solky 세션에만 묶는다."
+  value       = { for name, entry in aws_eks_access_entry.operator : name => entry.user_name }
+}
+
 output "cluster_arn" {
   value = aws_eks_cluster.this.arn
 }
