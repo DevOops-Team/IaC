@@ -3,6 +3,12 @@ variable "cluster_name" {
   type        = string
 }
 
+variable "operator_access_roles" {
+  description = "조회 운영자 SSO 역할. 관리자 정책은 연결하지 않고 허브 등록 단계에서 RBAC를 설치한다."
+  type        = map(string)
+  default     = {}
+}
+
 variable "onprem_access_roles" {
   description = "온프레 IAM 역할 => Kubernetes 그룹 (RBAC는 Gitops)."
   type = map(object({

@@ -1,4 +1,17 @@
 # 이번 토폴로지(config eks.topologies)의 클러스터마다 modules/eks를 부른다.
+data "aws_iam_roles" "operator" {
+  for_each    = toset(["DevOopsMonitoringOperator", "DevOopsGpuFaultOperator"])
+  name_regex  = "^AWSReservedSSO_${each.key}_[0-9a-f]+$"
+  path_prefix = "/aws-reserved/sso.amazonaws.com/"
+
+  lifecycle {
+    postcondition {
+      condition     = length(self.arns) == 1
+      error_message = "운영자 SSO 역할은 이름별로 정확히 하나 있어야 한다. Permission Set 배정 상태를 확인한다."
+    }
+  }
+}
+
 data "aws_iam_roles" "sso_admin" {
   name_regex  = var.eks_admin_role_name_regex
   path_prefix = "/aws-reserved/sso.amazonaws.com/"
@@ -34,6 +47,7 @@ module "eks" {
   registry_cache_repository_arns = ["arn:aws:ecr:${local.region}:${local.account_id}:repository/${local.cfg.registry_cache.prefix}/*"]
   admin_role_arn                 = local.eks_admin_role_arn
   runner_admin_role_arn          = try(local.base.onprem_role_arns["infra-runner"], null)
+  operator_access_roles          = { for name, roles in data.aws_iam_roles.operator : name => one(roles.arns) }
   onprem_access_roles = {
     multikueue = { principal_arn = local.base.onprem_role_arns["multikueue"], kubernetes_groups = ["devoops:multikueue"] }
   }

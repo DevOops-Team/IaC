@@ -33,6 +33,8 @@ if name=='terraform':
   emit(names if 'cluster_names' in args else ({'cluster_names':{'value':names}} if scenario!='empty' else {}))
 elif name=='aws':
  if 'get-caller-identity' in args:print('123456789012' if value('--query')=='Account' else 'arn:aws:iam::123456789012:role/operator')
+ elif 'list-roles' in args:emit({'Roles':[{'RoleName':'AWSReservedSSO_'+n+'_abcdef','Arn':'arn:aws:iam::123456789012:role/'+n} for n in ['DevOopsMonitoringOperator','DevOopsGpuFaultOperator']]})
+ elif 'list-access-entries' in args:emit({'accessEntries':[]})
  elif 'describe-cluster' in args:
   cluster=value('--name')
   if scenario in ('missing','denied') and cluster.endswith('-a'):
@@ -77,6 +79,7 @@ class DestroyPreparationTests(unittest.TestCase):
             (repo/'terraform/run.sh').write_text((REPO/'terraform/run.sh').read_text())
             shutil.copyfile(REPO/'scripts/eks/prepare_destroy.py', repo/'scripts/eks/prepare_destroy.py')
             shutil.copyfile(REPO/'scripts/eks/apply_gpu_staged.py', repo/'scripts/eks/apply_gpu_staged.py')
+            shutil.copyfile(REPO/'scripts/eks/adopt_operator_access.py', repo/'scripts/eks/adopt_operator_access.py')
             # Mock the network sync boundary here; real CAS/VSO behavior has separate tests.
             (repo/'scripts/eks/sync_vault_credentials.py').write_text(
                 'import json,os\nfrom pathlib import Path\n'

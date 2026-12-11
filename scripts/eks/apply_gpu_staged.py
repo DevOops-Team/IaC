@@ -244,6 +244,9 @@ def main():
             # Verify local dependencies and Vault authentication BEFORE changing AWS infrastructure.
             from sync_vault_credentials import Vault
             Vault().request("GET", "auth/token/lookup-self")
+            if a.phase == "prepare":
+                from adopt_operator_access import run as adopt_operator_access
+                adopt_operator_access(runner)
         execute(runner, temp, a.phase, a.plan_only)
 
 

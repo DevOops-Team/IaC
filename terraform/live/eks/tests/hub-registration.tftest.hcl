@@ -65,6 +65,13 @@ run "spot_profile_can_register_a_and_b" {
   }
 
   assert {
+    condition = alltrue([for cluster in values(module.eks) :
+      toset(keys(cluster.operator_usernames)) == toset(["DevOopsMonitoringOperator", "DevOopsGpuFaultOperator"])
+    ])
+    error_message = "EKS마다 두 운영자 access entry를 생성해야 한다."
+  }
+
+  assert {
     condition     = toset(keys(output.hub_registration)) == toset(["a", "b"])
     error_message = "2클러스터 구성는 EKS A/B만 등록해야 한다."
   }

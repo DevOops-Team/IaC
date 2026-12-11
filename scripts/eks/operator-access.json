@@ -1,0 +1,270 @@
+[
+  {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRole",
+    "metadata": {
+      "name": "devoops-observability-node-read"
+    },
+    "rules": [
+      {
+        "apiGroups": [
+          ""
+        ],
+        "resources": [
+          "nodes",
+          "namespaces"
+        ],
+        "verbs": [
+          "get",
+          "list",
+          "watch"
+        ]
+      }
+    ]
+  },
+  {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRoleBinding",
+    "metadata": {
+      "name": "devoops-observability-view"
+    },
+    "roleRef": {
+      "apiGroup": "rbac.authorization.k8s.io",
+      "kind": "ClusterRole",
+      "name": "view"
+    },
+    "subjects": [
+      {
+        "kind": "Group",
+        "name": "devoops:observability-readers",
+        "apiGroup": "rbac.authorization.k8s.io"
+      }
+    ]
+  },
+  {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRoleBinding",
+    "metadata": {
+      "name": "devoops-observability-node-read"
+    },
+    "roleRef": {
+      "apiGroup": "rbac.authorization.k8s.io",
+      "kind": "ClusterRole",
+      "name": "devoops-observability-node-read"
+    },
+    "subjects": [
+      {
+        "kind": "Group",
+        "name": "devoops:observability-readers",
+        "apiGroup": "rbac.authorization.k8s.io"
+      }
+    ]
+  },
+  {
+    "apiVersion": "admissionregistration.k8s.io/v1",
+    "kind": "ValidatingAdmissionPolicy",
+    "metadata": {
+      "name": "devoops-monitoring-fault-pods"
+    },
+    "spec": {
+      "failurePolicy": "Fail",
+      "matchConstraints": {
+        "resourceRules": [
+          {
+            "apiGroups": [
+              ""
+            ],
+            "apiVersions": [
+              "v1"
+            ],
+            "operations": [
+              "CREATE",
+              "UPDATE"
+            ],
+            "resources": [
+              "pods"
+            ],
+            "scope": "*"
+          }
+        ],
+        "namespaceSelector": {},
+        "objectSelector": {},
+        "matchPolicy": "Equivalent"
+      },
+      "matchConditions": [
+        {
+          "name": "only-designated-fault-operator",
+          "expression": "request.userInfo.username == \"__FAULT_USERNAME__\""
+        }
+      ],
+      "validations": [
+        {
+          "expression": "object.metadata.namespace == 'monitoring' && object.metadata.name in ['net-block','gpu-clock','xid-test']",
+          "message": "Only the three approved monitoring fault Pods are allowed"
+        },
+        {
+          "expression": "has(object.spec.nodeSelector) && 'devoops/gpu' in object.spec.nodeSelector && object.spec.nodeSelector['devoops/gpu'] == 'true' && 'kubernetes.io/hostname' in object.spec.nodeSelector && object.spec.nodeSelector['kubernetes.io/hostname'] != 'NODE_NAME' && object.spec.nodeSelector['kubernetes.io/hostname'] != '' && (!has(object.spec.nodeName) || object.spec.nodeName == '')",
+          "message": "Use both GPU=true and a real hostname selector; direct nodeName binding is forbidden"
+        },
+        {
+          "expression": "has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false && (!has(object.spec.serviceAccountName) || object.spec.serviceAccountName in ['', 'default'])",
+          "message": "Use the default ServiceAccount without an API token"
+        },
+        {
+          "expression": "(!has(object.spec.volumes) || size(object.spec.volumes) == 0) && (!has(object.spec.initContainers) || size(object.spec.initContainers) == 0) && (!has(object.spec.ephemeralContainers) || size(object.spec.ephemeralContainers) == 0)",
+          "message": "Volumes, init containers and ephemeral containers are not allowed"
+        },
+        {
+          "expression": "(!has(object.spec.hostPID) || !object.spec.hostPID) && (!has(object.spec.hostIPC) || !object.spec.hostIPC) && (!has(object.spec.securityContext) || !has(object.spec.securityContext.sysctls) || size(object.spec.securityContext.sysctls) == 0)",
+          "message": "Host PID/IPC and Pod sysctls are not allowed"
+        },
+        {
+          "expression": "object.spec.restartPolicy == 'Never' && has(object.spec.activeDeadlineSeconds) && object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 7200 && object.spec.terminationGracePeriodSeconds > 0 && object.spec.terminationGracePeriodSeconds <= 30 && (!has(object.spec.priorityClassName) || object.spec.priorityClassName == '') && object.spec.schedulerName == 'default-scheduler'",
+          "message": "Use Never restart, at most two hours, normal scheduling and a cleanup grace period"
+        },
+        {
+          "expression": "size(object.spec.containers) == 1",
+          "message": "Exactly one approved container is required"
+        },
+        {
+          "expression": "(object.metadata.name == \"net-block\" && (object.spec.containers[0].name == \"net-block\" && object.spec.containers[0].image == \"nicolaka/netshoot:v0.16\" && object.spec.containers[0].command == [\"/bin/sh\",\"-c\"] && object.spec.containers[0].args == [\"clean() {\\n  { iptables -D FORWARD -j GPU191; iptables -F GPU191; iptables -X GPU191; } 2>/dev/null   # \\ucc98\\uc74c \\ub730 \\ub54c\\ub294 \\uc5c6\\uc5b4\\uc11c \\ub098\\ub294 \\uc624\\ub958\\n  # \\uc9c0\\uc5f0 \\u00b7 \\uc190\\uc2e4(tc netem)\\uc744 \\uac78\\uc5b4 \\ub454 \\uc7a5\\uce58\\uac00 \\uc788\\uc73c\\uba74 \\uac19\\uc774 \\ud47c\\ub2e4 (README \\u2469-2). \\uc7a5\\uce58\\uc758 \\ub9e8 \\uc704(root)\\uc5d0 \\uac74 \\uac83\\ub9cc \\ubcf8\\ub2e4.\\n  # \\ubabb \\ud480\\uba74 \\uc870\\uc6a9\\ud788 \\ub118\\uc5b4\\uac00\\uc9c0 \\uc54a\\uace0 \\ub85c\\uadf8\\uc5d0 \\ub0a8\\uae34\\ub2e4 \\u2192 kubectl logs\\ub85c \\ubcf4\\uace0 \\uadf8 \\ub178\\ub4dc\\uc5d0\\uc11c \\uc190\\uc73c\\ub85c \\ud47c\\ub2e4\\n  for d in $(tc qdisc show | awk '$2 == \\\"netem\\\" && $6 == \\\"root\\\" {print $5}'); do\\n    tc qdisc del dev \\\"$d\\\" root && echo \\\"netem \\ud574\\uc81c: $d\\\" || echo \\\"netem \\ud574\\uc81c \\uc2e4\\ud328: $d (\\uc774 \\ub178\\ub4dc\\uc5d0 \\ub0a8\\uc544 \\uc788\\ub2e4)\\\"\\n  done\\n}\\ntrap 'clean; exit 0' TERM INT\\nclean                                # \\uc9c0\\ub09c\\ubc88\\uc5d0 \\ubabb \\uce58\\uc6b4 \\uac83\\uc774 \\uc788\\uc73c\\uba74 \\uba3c\\uc800 \\uce58\\uc6b4\\ub2e4\\niptables -N GPU191 && iptables -I FORWARD 1 -j GPU191 || exit 1\\nsleep 7200 & wait $!\\nclean\\n\"])) || (object.metadata.name == \"gpu-clock\" && (object.spec.containers[0].name == \"gpu-clock\" && object.spec.containers[0].image == \"__ACCOUNT_ID__.dkr.ecr.us-east-2.amazonaws.com/ghcr/devoops-team/dcgm-hostengine:1.8.0@sha256:2026e81001f00cb68602bff2b488edad9bcb7b8ee229d627e4ab0e384cfa08f1\" && object.spec.containers[0].command == [\"/bin/sh\",\"-c\"] && object.spec.containers[0].args == [\"trap 'nvidia-smi -rgc; exit 0' TERM INT\\nnvidia-smi -rgc                      # \\uc9c0\\ub09c\\ubc88\\uc5d0 \\ubabb \\ud47c \\uac83\\uc774 \\uc788\\uc73c\\uba74 \\uba3c\\uc800 \\ud47c\\ub2e4\\nsleep 7200 & wait $!\\nnvidia-smi -rgc\\n\"])) || (object.metadata.name == \"xid-test\" && (object.spec.containers[0].name == \"xid-test\" && object.spec.containers[0].image == \"pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime\" && object.spec.containers[0].command == [\"python\",\"-u\",\"-c\"] && object.spec.containers[0].args == [\"import os, time, torch\\n\\ndef now():      # \\ucee4\\ub110 \\ub85c\\uadf8 \\uc904 \\uc2dc\\uac01\\uacfc \\ub9de\\ucdb0 \\ubcfc \\uc218 \\uc788\\uac8c UTC\\ub85c \\ucc0d\\ub294\\ub2e4\\n    return time.strftime(\\\"%Y-%m-%dT%H:%M:%SZ\\\", time.gmtime())\\n\\nmethod = os.environ.get(\\\"METHOD\\\", \\\"assert\\\")\\nprint(now(), \\\"gpu:\\\", torch.cuda.get_device_name(0), \\\"method:\\\", method)\\ntorch.zeros(1, device=\\\"cuda\\\")           # CUDA \\ucd08\\uae30\\ud654\\ub97c \\uba3c\\uc800 \\ub05d\\ub0b8\\ub2e4\\nprint(now(), \\\"inject\\\")\\ntry:\\n    if method == \\\"mmu\\\":\\n        # PyTorch\\uac00 \\u300c\\uc774\\ubbf8 GPU\\uc5d0 \\uc788\\ub294 \\ubc30\\uc5f4\\u300d\\ub85c \\ubbff\\uac8c \\ud55c \\uac00\\uc9dc \\uc8fc\\uc18c. \\uc2e4\\uc81c\\ub85c\\ub294 \\uc544\\ubb34\\uac83\\ub3c4 \\ud560\\ub2f9\\ub3fc \\uc788\\uc9c0 \\uc54a\\ub2e4\\n        class Bogus:\\n            __cuda_array_interface__ = {\\\"shape\\\": (1 << 20,), \\\"typestr\\\": \\\"<f4\\\", \\\"data\\\": (0x10000, False), \\\"version\\\": 2}\\n        torch.as_tensor(Bogus(), device=\\\"cuda\\\").fill_(42.0)\\n    else:\\n        torch.zeros(4, device=\\\"cuda\\\")[torch.tensor([10], device=\\\"cuda\\\")]\\n    torch.cuda.synchronize()\\n    print(now(), \\\"\\uc624\\ub958 \\uc5c6\\uc774 \\ub05d\\ub0a8 \\u2014 Xid\\uac00 \\uc548 \\ub0ac\\uc744 \\uac00\\ub2a5\\uc131\\uc774 \\ud06c\\ub2e4\\\")\\nexcept Exception as e:\\n    print(now(), \\\"CUDA \\uc624\\ub958:\\\", type(e).__name__, str(e)[:300])\\n\"]))",
+          "message": "Use the reviewed image and startup/cleanup command from the approved manifest"
+        },
+        {
+          "expression": "object.spec.containers.all(c, has(c.securityContext) && (!has(c.securityContext.privileged) || !c.securityContext.privileged) && has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation && has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'RuntimeDefault' && has(c.securityContext.capabilities) && c.securityContext.capabilities.drop == ['ALL'] && (!has(c.securityContext.procMount) || c.securityContext.procMount == 'Default'))",
+          "message": "Privileged/escalation/unconfined settings are forbidden"
+        },
+        {
+          "expression": "(object.metadata.name == \"net-block\" && (has(object.spec.containers[0].securityContext.capabilities.add) && object.spec.containers[0].securityContext.capabilities.add == [\"NET_ADMIN\",\"NET_RAW\"])) || (object.metadata.name == \"gpu-clock\" && (has(object.spec.containers[0].securityContext.capabilities.add) && object.spec.containers[0].securityContext.capabilities.add == [\"SYS_ADMIN\"])) || (object.metadata.name == \"xid-test\" && ((!has(object.spec.containers[0].securityContext.capabilities.add) || size(object.spec.containers[0].securityContext.capabilities.add) == 0)))",
+          "message": "Capabilities must match NET_ADMIN/NET_RAW, SYS_ADMIN, or none for the selected Pod"
+        },
+        {
+          "expression": "(object.metadata.name == 'net-block' && has(object.spec.hostNetwork) && object.spec.hostNetwork) || (object.metadata.name != 'net-block' && (!has(object.spec.hostNetwork) || !object.spec.hostNetwork))",
+          "message": "Only net-block can use host networking"
+        },
+        {
+          "expression": "object.spec.containers.all(c, (!has(c.envFrom) || size(c.envFrom) == 0) && (!has(c.env) || c.env.all(e, !has(e.valueFrom) && object.metadata.name == 'xid-test' && e.name == 'METHOD' && e.value in ['assert','mmu'])) && (!has(c.volumeMounts) || size(c.volumeMounts) == 0) && (!has(c.volumeDevices) || size(c.volumeDevices) == 0) && !has(c.lifecycle))",
+          "message": "Secret references, mounted data and alternative lifecycle commands are forbidden"
+        },
+        {
+          "expression": "(object.metadata.name == \"net-block\" && (object.spec.containers[0].resources.requests.cpu == \"10m\" && object.spec.containers[0].resources.requests.memory == \"32Mi\" && object.spec.containers[0].resources.limits.memory == \"128Mi\" && object.spec.containers[0].resources.requests.all(k, k in [\"cpu\",\"memory\"]) && object.spec.containers[0].resources.limits.all(k, k in [\"memory\"]))) || (object.metadata.name == \"gpu-clock\" && (object.spec.containers[0].resources.requests.cpu == \"10m\" && object.spec.containers[0].resources.requests.memory == \"32Mi\" && object.spec.containers[0].resources.limits.memory == \"128Mi\" && object.spec.containers[0].resources.requests.all(k, k in [\"cpu\",\"memory\"]) && object.spec.containers[0].resources.limits.all(k, k in [\"memory\"]))) || (object.metadata.name == \"xid-test\" && (object.spec.containers[0].resources.requests.cpu == \"100m\" && object.spec.containers[0].resources.requests.memory == \"1Gi\" && object.spec.containers[0].resources.limits.memory == \"2Gi\" && object.spec.containers[0].resources.requests.all(k, k in [\"cpu\",\"memory\",\"nvidia.com/gpu\"]) && object.spec.containers[0].resources.limits.all(k, k in [\"memory\",\"nvidia.com/gpu\"]) && object.spec.containers[0].resources.limits['nvidia.com/gpu'] == '1' && object.spec.containers[0].resources.requests['nvidia.com/gpu'] == '1'))",
+          "message": "Resource requests/limits must stay within the reviewed small fault-Pod shape"
+        }
+      ]
+    }
+  },
+  {
+    "apiVersion": "admissionregistration.k8s.io/v1",
+    "kind": "ValidatingAdmissionPolicyBinding",
+    "metadata": {
+      "name": "devoops-monitoring-fault-pods"
+    },
+    "spec": {
+      "policyName": "devoops-monitoring-fault-pods",
+      "validationActions": [
+        "Deny"
+      ],
+      "matchResources": {
+        "namespaceSelector": {
+          "matchLabels": {
+            "kubernetes.io/metadata.name": "monitoring"
+          }
+        },
+        "objectSelector": {},
+        "matchPolicy": "Equivalent"
+      }
+    }
+  },
+  {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "Role",
+    "metadata": {
+      "name": "devoops-monitoring-fault-pods",
+      "namespace": "monitoring"
+    },
+    "rules": [
+      {
+        "apiGroups": [
+          ""
+        ],
+        "resources": [
+          "pods"
+        ],
+        "verbs": [
+          "create"
+        ]
+      },
+      {
+        "apiGroups": [
+          ""
+        ],
+        "resources": [
+          "pods"
+        ],
+        "resourceNames": [
+          "net-block",
+          "gpu-clock",
+          "xid-test"
+        ],
+        "verbs": [
+          "get",
+          "patch",
+          "delete"
+        ]
+      },
+      {
+        "apiGroups": [
+          ""
+        ],
+        "resources": [
+          "pods/exec"
+        ],
+        "resourceNames": [
+          "net-block",
+          "gpu-clock",
+          "xid-test"
+        ],
+        "verbs": [
+          "get",
+          "create"
+        ]
+      },
+      {
+        "apiGroups": [
+          ""
+        ],
+        "resources": [
+          "pods/log"
+        ],
+        "resourceNames": [
+          "net-block",
+          "gpu-clock",
+          "xid-test"
+        ],
+        "verbs": [
+          "get"
+        ]
+      }
+    ]
+  },
+  {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "RoleBinding",
+    "metadata": {
+      "name": "devoops-monitoring-fault-pods",
+      "namespace": "monitoring"
+    },
+    "roleRef": {
+      "apiGroup": "rbac.authorization.k8s.io",
+      "kind": "Role",
+      "name": "devoops-monitoring-fault-pods"
+    },
+    "subjects": [
+      {
+        "kind": "User",
+        "name": "__FAULT_USERNAME__",
+        "apiGroup": "rbac.authorization.k8s.io"
+      }
+    ]
+  }
+]
