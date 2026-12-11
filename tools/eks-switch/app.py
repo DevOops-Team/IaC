@@ -25,6 +25,8 @@ from urllib.parse import parse_qs, urlsplit
 import yaml
 
 APP_LABEL = "devoops.site/eks-switch"
+# annotation 키는 <접두어>/<이름> 하나의 / 만 허용된다 (devoops.site/eks-switch/x는 422로 거부됨)
+ANN = "eks-switch.devoops.site"
 ACTIONS = ("on", "off")
 TOPOLOGIES = ("spot", "ondemand")
 CLUSTERS = ("eks-a", "eks-b", "eks-c")
@@ -82,9 +84,9 @@ def build_job(template: dict, action: str, count: int, topology: str, requested_
     labels[APP_LABEL] = "run"
     labels[f"{APP_LABEL}-action"] = action
     meta.setdefault("annotations", {}).update({
-        f"{APP_LABEL}/requested-by": requested_by[:63],
-        f"{APP_LABEL}/cluster-count": str(count),
-        f"{APP_LABEL}/topology": topology,
+        f"{ANN}/requested-by": requested_by[:63],
+        f"{ANN}/cluster-count": str(count),
+        f"{ANN}/topology": topology,
     })
     spec = job.setdefault("spec", {})
     spec["parallelism"] = 1
@@ -225,7 +227,7 @@ def render_index(clusters: list[dict], jobs: list[dict], message: str = "") -> s
     hist = "".join(
         f"<tr><td><a href='/jobs/{esc(j['metadata']['name'])}'>{esc(j['metadata']['name'])}</a></td>"
         f"<td>{esc(job_state(j))}</td>"
-        f"<td>{esc((j['metadata'].get('annotations') or {}).get(APP_LABEL + '/requested-by', '-'))}</td></tr>"
+        f"<td>{esc((j['metadata'].get('annotations') or {}).get(ANN + '/requested-by', '-'))}</td></tr>"
         for j in jobs[:20])
     note = f"<p class=err>{esc(message)}</p>" if message else ""
     busy = (f"<p class=warn>실행 중: <a href='/jobs/{esc(running['metadata']['name'])}'>"
@@ -241,8 +243,8 @@ def render_job(job: dict, log: str) -> str:
     active = job_is_active(job)
     ann = job["metadata"].get("annotations") or {}
     body = (f"<p><a href='/'>← 처음으로</a></p><h1>{esc(job['metadata']['name'])}</h1>"
-            f"<p>결과 <b>{esc(job_state(job))}</b> · 클러스터 {esc(ann.get(APP_LABEL + '/cluster-count', '-'))}"
-            f" · {esc(ann.get(APP_LABEL + '/topology', '-'))} · 요청 {esc(ann.get(APP_LABEL + '/requested-by', '-'))}</p>"
+            f"<p>결과 <b>{esc(job_state(job))}</b> · 클러스터 {esc(ann.get(ANN + '/cluster-count', '-'))}"
+            f" · {esc(ann.get(ANN + '/topology', '-'))} · 요청 {esc(ann.get(ANN + '/requested-by', '-'))}</p>"
             f"<pre>{esc(log)}</pre>")
     return PAGE.format(refresh="<meta http-equiv=refresh content=5>" if active else "", body=body)
 
@@ -308,6 +310,9 @@ def make_handler(app: App):
                 name = app.start(form, who)
             except (ValueError, RuntimeError) as exc:
                 return self.send(409, render_index(app.kube.clusters(), app.sorted_jobs(), str(exc)))
+            except Exception as exc:          # API 거부 등: 연결을 끊지 말고 이유를 보여준다
+                print(f"{utcnow():%FT%TZ} start failed by {who}: {exc}", flush=True)
+                return self.send(500, f"Job을 만들지 못함: {esc(str(exc)[:2000])}", "text/plain; charset=utf-8")
             print(f"{utcnow():%FT%TZ} start {name} by {who} form={form}", flush=True)
             self.send(303, "", headers={"Location": f"/jobs/{name}"})
 

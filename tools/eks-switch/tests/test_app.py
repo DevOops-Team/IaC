@@ -1,6 +1,7 @@
 """eks-switch 웹 로직 시험 (GPU-414). 클러스터 접속 없이 가짜 Kube로 돈다."""
 import sys
 import threading
+import re
 import unittest
 import urllib.error
 import urllib.request
@@ -73,6 +74,16 @@ class BuildJobTest(unittest.TestCase):
         self.assertEqual(j["spec"]["template"]["spec"]["serviceAccountName"], "eks-runner")
         # 템플릿 원본은 그대로
         self.assertEqual(TEMPLATE["spec"]["template"]["spec"]["containers"][0]["env"][0]["value"], "x")
+
+    def test_metadata_keys_are_valid_kubernetes_keys(self):
+        # 실제 API는 키에 / 가 둘 이상이면 422로 거부한다 (12/11 버튼 클릭 실패)
+        key = re.compile(r"^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$")
+        j = A.build_job(TEMPLATE, "on", 2, "spot", "tester")
+        keys = list(j["metadata"]["annotations"]) + list(j["metadata"]["labels"]) \
+            + list(j["spec"]["template"]["metadata"]["labels"])
+        for k in keys:
+            self.assertRegex(k, key)
+            self.assertLessEqual(len(k.split("/")[-1]), 63)
 
     def test_requires_runner_container(self):
         bad = {"spec": {"template": {"spec": {"containers": [{"name": "other"}]}}}}
@@ -149,6 +160,16 @@ class HttpTest(unittest.TestCase):
         page = urllib.request.urlopen(f"{self.base}/jobs/{name}").read().decode()
         self.assertIn("&lt;script&gt;", page)
         self.assertNotIn("<script>x", page)
+
+    def test_api_failure_returns_error_page(self):
+        def boom(j): raise Exception("422 Unprocessable Entity")
+        self.kube.create_job = boom
+        req = urllib.request.Request(self.base + "/run", data=b"action=on&cluster_count=2&topology=spot", method="POST")
+        req.add_header("Origin", self.base)
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.build_opener(NoRedirect).open(req)
+        self.assertEqual(cm.exception.code, 500)
+        self.assertIn("Job을 만들지 못함", cm.exception.read().decode())
 
     def test_unknown_job_name_404(self):
         with self.assertRaises(urllib.error.HTTPError) as cm:
