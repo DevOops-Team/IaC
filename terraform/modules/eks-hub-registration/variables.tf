@@ -19,7 +19,7 @@ variable "cluster_ca_data" {
 }
 
 variable "admin_access_ready" {
-  description = "modules/eks의 관리자 권한 연결 ID. 이 값이 생긴 뒤에 등록을 시작한다 (그 전엔 API가 403)."
+  description = "modules/eks의 관리자 권한(SSO · runner) 반영 ID. 이 값이 생긴 뒤에 등록을 시작한다 (그 전엔 API가 403)."
   type        = string
 }
 

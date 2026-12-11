@@ -24,6 +24,20 @@ resource "aws_eks_access_policy_association" "runner" {
   }
 }
 
+# 관리자 권한 연결(SSO · runner)이 API에 실제로 반영될 때까지 기다린다 (GPU-414).
+# 연결 API는 1초 만에 끝나지만 EKS 인가에 반영되기까지 수 초~수십 초 걸린다. 12/11 eks-switch Job이 runner 연결 직후
+# 허브 등록(namespace · ClusterRole · SA)을 시도해 forbidden으로 실패했다. 허브 등록은 이 리소스에 의존한다.
+resource "terraform_data" "admin_access_ready" {
+  triggers_replace = concat(
+    [aws_eks_access_policy_association.admin.id],
+    aws_eks_access_policy_association.runner[*].id,
+  )
+
+  provisioner "local-exec" {
+    command = "sleep 30"
+  }
+}
+
 # 온프레 워크로드 역할(multikueue · relocator)의 인증만 한다. 권한(RBAC)은 Gitops가 그룹 단위로 준다.
 resource "aws_eks_access_entry" "onprem" {
   for_each          = var.onprem_access_roles
