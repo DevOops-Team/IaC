@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('backend', 'recovery', 'relocator', 'multikueue', 'db-backup', 'mimir', 'loki', 'tempo', 'site-evidence')]
+    [ValidateSet('backend', 'recovery', 'relocator', 'multikueue', 'db-backup', 'mimir', 'loki', 'tempo', 'site-evidence', 'infra-runner')]
     [string]$Workload,
     [ValidateRange(1, 365)]
     [int]$ValidityDays = 60,

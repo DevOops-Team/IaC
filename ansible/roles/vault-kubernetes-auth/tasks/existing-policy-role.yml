@@ -1,0 +1,65 @@
+---
+# 정책은 만들거나 바꾸지 않는다. 정책이 아직 없으면 이 role만 건너뛰고 경고한다
+# (eks-credentials-sync는 IaC scripts/eks/vault-eks-credentials.hcl, terraform/docs/EKS-VAULT-SYNC.md로 먼저 만든다, GPU-403).
+- name: Require the existing policy
+  ansible.builtin.command:
+    argv: [vault, read, -format=json, 'sys/policies/acl/{{ vault_role.policy }}']
+  register: vault_existing_policy
+  changed_when: false
+  check_mode: false
+  failed_when: >-
+    vault_existing_policy.rc != 0 and
+    'No value found at' not in (vault_existing_policy.stderr ~ vault_existing_policy.stdout)
+- name: Warn and skip when the policy is not created yet
+  ansible.builtin.debug:
+    msg: '정책 {{ vault_role.policy }}이 없어 role {{ vault_role.name }}을 건너뜀 — 정책을 먼저 만들고 다시 실행'
+  when: vault_existing_policy.rc != 0
+- name: Bind the role to the existing policy
+  when: vault_existing_policy.rc == 0
+  block:
+    - name: Inspect existing authentication role
+      ansible.builtin.command:
+        argv: [vault, read, -format=json, 'auth/{{ vault_kubernetes_mount }}/role/{{ vault_role.name }}']
+      register: vault_role_current
+      changed_when: false
+      check_mode: false
+      failed_when: >-
+        vault_role_current.rc != 0 and
+        'No value found at' not in (vault_role_current.stderr ~ vault_role_current.stdout)
+    - name: Normalize role comparison fields
+      ansible.builtin.set_fact:
+        vault_role_data: '{{ (vault_role_current.stdout | from_json).data if vault_role_current.rc == 0 else {} }}'
+        vault_role_want:
+          bound_service_account_names: ['{{ vault_role.service_account }}']
+          bound_service_account_namespaces: ['{{ vault_role.namespace }}']
+          token_policies: ['{{ vault_role.policy }}']
+          token_ttl: '{{ vault_role.token_ttl | int }}'
+          token_max_ttl: '{{ vault_role.token_max_ttl | int }}'
+          audience: ''
+    - name: Require review before replacing another service identity
+      ansible.builtin.assert:
+        that:
+          - >-
+            vault_role_data | length == 0 or vault_auth_update_confirmed | bool or
+            (vault_role_data.get('bound_service_account_names') == vault_role_want.bound_service_account_names and
+             vault_role_data.get('bound_service_account_namespaces') == vault_role_want.bound_service_account_namespaces and
+             vault_role_data.get('token_policies') == vault_role_want.token_policies)
+        fail_msg: 기존 Vault role의 SA/namespace/정책이 다릅니다. 먼저 운영 설정과 대조하세요.
+    - name: Configure role only when it differs
+      ansible.builtin.command:
+        argv: [vault, write, 'auth/{{ vault_kubernetes_mount }}/role/{{ vault_role.name }}', '-']
+        stdin: >-
+          {{ {"bound_service_account_names": vault_role_want.bound_service_account_names,
+              "bound_service_account_namespaces": vault_role_want.bound_service_account_namespaces,
+              "token_policies": vault_role_want.token_policies,
+              "token_ttl": vault_role.token_ttl | int, "token_max_ttl": vault_role.token_max_ttl | int,
+              "audience": ""} | to_json }}
+      when:
+        - not ansible_check_mode
+        - >-
+          vault_role_data.get('bound_service_account_names') != vault_role_want.bound_service_account_names or
+          vault_role_data.get('bound_service_account_namespaces') != vault_role_want.bound_service_account_namespaces or
+          vault_role_data.get('token_policies') != vault_role_want.token_policies or
+          vault_role_data.get('token_ttl') != (vault_role.token_ttl | int) or
+          vault_role_data.get('token_max_ttl') != (vault_role.token_max_ttl | int) or
+          vault_role_data.get('audience', '') != ''

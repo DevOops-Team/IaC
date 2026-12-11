@@ -35,3 +35,22 @@ vault_common_targets:
     name: recovery-worker-stop-eks-c-sync
     policy: recovery-worker-stop-eks-c-read
     kv_path: onprem/platform/recovery-worker-stop-eks-c
+  # GPU-414 eks-switch Job: Roles Anywhere 인증서 · pfSense VPN 동기화 SSH 설정 (VSO가 infra-runner로 동기화)
+  - namespace: infra-runner
+    name: eks-runner-aws-identity-sync
+    policy: eks-runner-aws-identity-read
+    kv_path: onprem/infra-runner/eks-runner-aws-identity
+  - namespace: infra-runner
+    name: eks-runner-pfsense-sync
+    policy: eks-runner-pfsense-read
+    kv_path: onprem/infra-runner/eks-runner-pfsense
+# 이미 있는 정책을 Kubernetes 인증 role에 연결만 한다 (정책 내용은 바꾸지 않는다).
+# eks-runner: eks-switch Job이 EKS 재생성 자격 증명을 CAS로 갱신한다 (GPU-403 정책 eks-credentials-sync, GPU-414).
+#   run.sh 한 번(켜기)이 40분 안팎이라 토큰 TTL을 1시간 · 최대 2시간으로 둔다.
+vault_existing_policy_roles:
+  - namespace: infra-runner
+    name: eks-runner
+    service_account: eks-runner
+    policy: eks-credentials-sync
+    token_ttl: 3600
+    token_max_ttl: 7200

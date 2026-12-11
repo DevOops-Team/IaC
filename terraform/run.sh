@@ -33,6 +33,7 @@
 # 옵션:
 #   --topology NAME        config eks.topologies의 키 (spot | ondemand). 없으면 config eks.topology
 #   --gpu-phase NAME      prepare(기본): GPU 0대 준비 / start: 준비 검사 후 증설
+#   --network on|off       base의 config network.enabled를 이번 실행만 덮어쓴다 (yaml 수정 없이, GPU-414)
 #   --proxy                eks용 SOCKS 터널(ssh -D 1080 k8s-master1)을 열고 HTTPS_PROXY를 건다
 #   --profile NAME         AWS 프로파일 (기본 devoops. 셸의 AWS_PROFILE은 무시한다)
 #   -y, --yes              계정 확인과 Terraform 승인을 건너뛴다 (-auto-approve)
@@ -76,18 +77,23 @@ state_key() { case "$1" in state) echo bootstrap ;; *) echo "$1" ;; esac; }
 # config의 최상위 값 (project · environment · region)
 cfg_top() { awk -F': *' -v k="$1" '$1==k {sub(/ *#.*/,"",$2); gsub(/[" ]/,"",$2); print $2; exit}' "$CONFIG"; }
 # config network.enabled
-network_enabled() { awk '/^network:/{n=1;next} n && /^[^ #]/{n=0} n && $1=="enabled:"{print $2; exit}' "$CONFIG"; }
+network_enabled() {
+  case "$NETWORK" in on) echo true; return ;; off) echo false; return ;; esac
+  awk '/^network:/{n=1;next} n && /^[^ #]/{n=0} n && $1=="enabled:"{print $2; exit}' "$CONFIG"
+}
 
 # ---------- 인자 ----------
 [ $# -ge 1 ] || usage 1
 CMD="$1"; shift
 case "$CMD" in init|plan|apply|destroy|validate|output) ;; -h|--help|help) usage 0 ;; *) die "알 수 없는 명령: $CMD (init|plan|apply|destroy|validate|output)" ;; esac
 
-STACKS=() TOPOLOGY="" GPU_PHASE="prepare" PROXY=0 YES=0 SKIP_FENCE=0 EXTRA=()
+STACKS=() TOPOLOGY="" GPU_PHASE="prepare" NETWORK="" PROXY=0 YES=0 SKIP_FENCE=0 EXTRA=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --gpu-phase) GPU_PHASE="${2:-}"; shift 2 ;;
     --gpu-phase=*) GPU_PHASE="${1#*=}"; shift ;;
+    --network) NETWORK="${2:-}"; shift 2 ;;
+    --network=*) NETWORK="${1#*=}"; shift ;;
     --topology) TOPOLOGY="${2:-}"; shift 2 ;;
     --topology=*) TOPOLOGY="${1#*=}"; shift ;;
     --proxy) PROXY=1; shift ;;
@@ -103,6 +109,7 @@ done
 [ -f "$CONFIG" ] || die "config가 없습니다: $CONFIG"
 [ -n "$PROFILE" ] || die "--profile 값이 비었습니다"
 in_list "$GPU_PHASE" prepare start || die "--gpu-phase는 prepare 또는 start여야 합니다"
+[ -z "$NETWORK" ] || in_list "$NETWORK" on off || die "--network는 on 또는 off여야 합니다"
 export AWS_PROFILE="$PROFILE"
 
 # 고른 stack을 실행 순서대로 (destroy는 역순, 기본은 eks만)
@@ -193,6 +200,7 @@ stack_args() { # plan · apply · destroy에 붙일 -var-file과 사전 검사
   [ -f "$TF_DIR/$(stack_dir "$s")/terraform.local.tfvars" ] && ARGS+=("-var-file=terraform.local.tfvars")
   case "$s" in
     base)
+      [ -n "$NETWORK" ] && ARGS+=("-var=network_enabled=$(network_enabled)")
       # primary CA 경로는 live/base/terraform.local.tfvars가 있으면 그 값을 쓴다 (CA를 추가 · 교체한 PC는 여기에 적는다)
       if ! grep -qs '^ca_certificate_path' "$TF_DIR/live/base/terraform.local.tfvars"; then
         [ -n "${TF_VAR_ca_certificate_path:-}" ] || export TF_VAR_ca_certificate_path="$CA_CERT"
