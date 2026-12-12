@@ -8,6 +8,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+import unicodedata
 from collections import defaultdict
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -208,6 +209,44 @@ def money(amount):
     return f"${rounded:,.2f}"
 
 
+def cost_summary(services):
+    """금액이 큰 항목을 표시하고 나머지는 합쳐 최대 다섯 행으로 만든다."""
+    details = sorted(((name, value) for name, value in services.items() if value != ZERO),
+                     key=lambda pair: (-pair[1], pair[0]))
+    if len(details) <= 5:
+        return details
+    remaining = details[4:]
+    return details[:4] + [(f"기타 ({len(remaining)}개 항목)",
+                           sum((value for _, value in remaining), ZERO))]
+
+
+def display_width(text):
+    return sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text)
+
+
+def cost_table(services):
+    rows = []
+    for name, amount in cost_summary(services):
+        name = name.replace("`", "'").replace("\n", " ").replace("\r", " ").replace("|", "/")
+        clipped = ""
+        for char in name:
+            if display_width(clipped + char) > 41:
+                clipped += "…"
+                break
+            clipped += char
+        value = money(amount) if amount == ZERO or abs(amount) >= Decimal("0.01") else (
+            "-$0.01 미만" if amount < ZERO else "$0.01 미만")
+        rows.append((clipped, value))
+    width = max([display_width("비용 항목"), *(display_width(name) for name, _ in rows)])
+    amount_width = max([display_width("금액 (USD)"), *(display_width(value) for _, value in rows)])
+    def line(name, value):
+        return name + " " * (width - display_width(name)) + " | " + " " * (
+            amount_width - display_width(value)) + value
+    return "\n".join(["```", line("비용 항목", "금액 (USD)"),
+                      "-" * width + "-+-" + "-" * amount_width,
+                      *(line(name, value) for name, value in rows), "```"])
+
+
 def render(result, manifests, missing, now):
     lines = ["*DevOops AWS 일일 비용 — 잠정 집계*",
              f"조회: {now.astimezone(KST):%Y-%m-%d %H:%M} KST / 프로젝트 계정만 집계",
@@ -217,13 +256,8 @@ def render(result, manifests, missing, now):
         value = money(item["cost"]) if item["rows"] else "아직 집계된 행 없음 (0달러 확정 아님)"
         lines.append(f"• {day} ({label}): {value}")
         if index == 0 and item["rows"]:
-            details = sorted(item["services"].items(), key=lambda pair: (-pair[1], pair[0]))
-            lines.append("  전날 비용 상세 (0이 아닌 항목 전체):")
-            for name, cost in details:
-                if cost != ZERO:
-                    amount = money(cost) if abs(cost) >= Decimal("0.01") else (
-                        "-$0.01 미만" if cost < ZERO else "$0.01 미만")
-                    lines.append(f"    • {name}: {amount}")
+            lines.append("*전날 비용 요약 (최대 5개 항목 · 나머지는 기타 합산)*")
+            lines.append(cost_table(item["services"]))
     totals = result["monthly"]
     lines.append(f"*{result['month']} AWS 청구월 누적 (UTC 청구월 기준)*")
     if totals["rows"]:
