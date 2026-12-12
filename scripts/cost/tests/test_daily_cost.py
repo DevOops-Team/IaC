@@ -43,7 +43,7 @@ class CostTests(unittest.TestCase):
         self.assertEqual(sum(details.values()), result["days"]["2026-11-18"]["cost"])
         text = cost.render(result, [], [], NOW)
         # 집계에는 모든 유형을 보존하고 Slack 표시만 기타로 합친다.
-        self.assertIn("기타 (3개 항목)", text)
+        self.assertIn("네트워크:", text)
         self.assertIn("$7.00", text)
 
     def test_vpc_splits_vpn_and_ip_and_preserves_unknown_usage(self):
@@ -58,39 +58,53 @@ class CostTests(unittest.TestCase):
     def test_legacy_report_does_not_guess_instance_cost(self):
         self.assertEqual(cost.usage_category(row()), "AmazonEC2 (세부 사용 유형 수신 대기)")
 
-    def test_small_nonzero_cost_is_not_displayed_as_zero(self):
-        result = cost.aggregate([row("2026-11-18T00:00:00Z", "2026-11-18T01:00:00Z", "0.0001",
-                                     line_item_usage_type="USE2-NatGateway-Bytes")], ACCOUNT, NOW)
-        text = cost.render(result, [], [], NOW)
-        self.assertIn("NAT Gateway 데이터 처리", text)
-        self.assertIn("$0.01 미만", text)
+    def test_fixed_categories_include_all_network_and_dynamodb_in_other(self):
+        services = {"EC2 Spot 인스턴스 (g4dn.xlarge)": Decimal("10"),
+                    "EC2 인스턴스 (t3.large)": Decimal("2"), "EKS 클러스터 시간 요금": Decimal("1"),
+                    "NAT Gateway 데이터 처리": Decimal(".10"), "NAT Gateway 시간 요금": Decimal(".20"),
+                    "Site-to-Site VPN 시간 요금": Decimal(".30"), "공인 IPv4 사용 중": Decimal(".40"),
+                    "데이터 전송 (AmazonS3 / USE2-DataTransfer-Out-Bytes)": Decimal(".50"),
+                    "DynamoDB 읽기 요청": Decimal(".60"), "DynamoDB 쓰기 요청": Decimal(".20"),
+                    "S3 저장 공간": Decimal(".10"), "EBS 볼륨": Decimal(".10")}
+        summary = dict(cost.cost_summary(services))
+        self.assertEqual(list(summary), ["GPU", "EKS", "CPU", "네트워크", "기타"])
+        self.assertEqual(summary, {"GPU": Decimal("10"), "EKS": Decimal("1"), "CPU": Decimal("2"),
+                                   "네트워크": Decimal("1.50"), "기타": Decimal("1")})
+        self.assertEqual(sum(summary.values()), sum(services.values()))
 
-    def test_summary_preserves_all_costs_with_at_most_five_rows(self):
-        services = {f"항목 {i}": Decimal(i) / 100 for i in range(1, 31)}
-        services["0원"] = Decimal("0")
-        summary = cost.cost_summary(services)
-        self.assertEqual(len(summary), 5)
-        self.assertEqual([value for _, value in summary[:4]],
-                         [Decimal(".30"), Decimal(".29"), Decimal(".28"), Decimal(".27")])
-        self.assertEqual(summary[-1][0], "기타 (26개 항목)")
-        self.assertEqual(sum(value for _, value in summary), sum(services.values()))
+    def test_rounded_rows_equal_total_including_negative_and_tiny_costs(self):
+        for amounts in [(".005", ".005", ".005", ".005", ".005"),
+                        ("-.005", "-.005", "-.005", "-.005", "-.005"),
+                        (".0001", ".0099", "2", "-.003", "1.125")]:
+            services = dict(zip(["EC2 Spot 인스턴스 (g4dn.xlarge)", "EKS 클러스터 시간 요금",
+                                 "EC2 인스턴스 (t3.large)", "NAT Gateway 데이터 처리", "DynamoDB 읽기 요청"],
+                                map(Decimal, amounts)))
+            self.assertEqual(sum(value for _, value in cost.displayed_costs(services)),
+                             sum(services.values()).quantize(Decimal(".01")))
 
-    def test_summary_five_items_are_not_unnecessarily_grouped(self):
-        services = {f"항목 {i}": Decimal(i) for i in range(1, 6)}
-        summary = cost.cost_summary(services)
-        self.assertEqual(len(summary), 5)
-        self.assertFalse(any(name.startswith("기타") for name, _ in summary))
-        self.assertEqual(cost.cost_summary({"0원": Decimal("0")}), [])
+    def test_native_table_has_right_aligned_amounts_and_bold_final_total(self):
+        table = cost.cost_table({"DynamoDB 읽기 요청": Decimal("1.23")})
+        self.assertEqual(table["type"], "table")
+        self.assertEqual(table["column_settings"][1]["align"], "right")
+        self.assertEqual(len(table["rows"]), 7)
+        self.assertEqual(table["rows"][5][0]["text"], "기타")
+        final = table["rows"][-1]
+        for cell, expected in zip(final, ["합계", "$1.23"]):
+            element = cell["elements"][0]["elements"][0]
+            self.assertEqual(element["text"], expected)
+            self.assertTrue(element["style"]["bold"])
 
-    def test_table_aligns_korean_and_keeps_signed_other_cost(self):
-        services = {"GPU": Decimal("10"), "가": Decimal("9"), "나": Decimal("8"),
-                    "다": Decimal("7"), "음수1": Decimal("-.002"), "음수2": Decimal("-.003")}
-        summary = cost.cost_summary(services)
-        self.assertEqual(summary[-1][1], Decimal("-.005"))
-        table = cost.cost_table(services)
-        lines = [line for line in table.splitlines() if " | " in line]
-        self.assertEqual(len({cost.display_width(line.split(" | ")[0]) for line in lines}), 1)
-        self.assertIn("-$0.01 미만", table)
+    def test_webhook_posts_real_table_blocks(self):
+        blocks = [{"type": "table", "rows": [[{"type": "raw_text", "text": "test"}]]}]
+        response = unittest.mock.MagicMock()
+        response.__enter__.return_value.status = 200
+        response.__enter__.return_value.read.return_value = b"ok"
+        with patch.object(cost.urllib.request, "urlopen", return_value=response) as opened:
+            cost.post_slack("https://hooks.slack.com/services/test/secret/value", "비용", blocks=blocks)
+        import json
+        payload = json.loads(opened.call_args.args[0].data)
+        self.assertEqual(payload["blocks"], blocks)
+        self.assertEqual(payload["text"], "비용")
 
     def test_korean_midnight_boundaries(self):
         rows = [row("2026-11-17T15:00:00Z", "2026-11-17T16:00:00Z", "2"),
@@ -126,9 +140,9 @@ class CostTests(unittest.TestCase):
     def test_missing_data_is_not_announced_as_zero_spend(self):
         result = cost.aggregate([], ACCOUNT, NOW)
         text = cost.render(result, [], ["2026-11"], NOW)
-        self.assertIn("0달러 확정 아님", text)
+        self.assertIn("집계 대기", text)
         self.assertNotIn("전날): $0.00", text)
-        self.assertIn("보고서 미수신", text)
+        self.assertNotIn("$0.00", text)
 
     def test_future_day_is_excluded_but_kept_in_billing_month(self):
         result = cost.aggregate([row()], ACCOUNT, NOW)
@@ -155,10 +169,11 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(list(cost.iter_csv_rows(S3(), "bucket", ["key"]))), 1)
         self.assertTrue(body.closed)
 
-    def test_stale_report_is_visible(self):
+    def test_message_omits_explanations_monthly_credit_and_update_time(self):
         text = cost.render(cost.aggregate([], ACCOUNT, NOW),
                            [{"month": "2026-11", "updated": NOW - timedelta(hours=40)}], [], NOW)
-        self.assertIn("36시간 이상", text)
+        for removed in ["36시간", "크레딧", "환불", "보고서", "재집계", "잠정", "갱신"]:
+            self.assertNotIn(removed, text)
 
     def test_slack_network_error_does_not_reveal_url(self):
         secret = "https://hooks.slack.com/services/test/secret/value"
