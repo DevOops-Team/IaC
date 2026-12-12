@@ -8,10 +8,9 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-import unicodedata
 from collections import defaultdict
 from datetime import datetime, time, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_DOWN
 
 import boto3
 from botocore.config import Config
@@ -210,83 +209,77 @@ def money(amount):
 
 
 def cost_summary(services):
-    """금액이 큰 항목을 표시하고 나머지는 합쳐 최대 다섯 행으로 만든다."""
-    details = sorted(((name, value) for name, value in services.items() if value != ZERO),
-                     key=lambda pair: (-pair[1], pair[0]))
-    if len(details) <= 5:
-        return details
-    remaining = details[4:]
-    return details[:4] + [(f"기타 ({len(remaining)}개 항목)",
-                           sum((value for _, value in remaining), ZERO))]
+    """전체 비용을 고정 다섯 항목에 빠짐없이 합친다."""
+    groups = dict.fromkeys(["GPU", "EKS", "CPU", "네트워크", "기타"], ZERO)
+    network = ("NAT Gateway", "Site-to-Site VPN", "공인 IPv4", "데이터 전송",
+               "AmazonVPC /", "AmazonCloudFront /", "AmazonRoute53 /", "AWSELB /")
+    for name, value in services.items():
+        if name.startswith("EC2") and "인스턴스 (" in name:
+            instance = name.split("(", 1)[1]
+            group = "GPU" if instance.startswith(("g", "p")) else "CPU"
+        elif name.startswith("EKS 클러스터"):
+            group = "EKS"
+        elif name.startswith(network):
+            group = "네트워크"
+        else:
+            group = "기타"
+        groups[group] += value
+    return list(groups.items())
 
 
-def display_width(text):
-    return sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text)
+def displayed_costs(services):
+    """센트 단위 잔여분을 배분해 표시 항목의 합과 총합을 맞춘다."""
+    raw = cost_summary(services)
+    cents = [value.quantize(Decimal("0.01"), rounding=ROUND_DOWN) for _, value in raw]
+    total = sum((value for _, value in raw), ZERO).quantize(Decimal("0.01"))
+    delta = int((total - sum(cents, ZERO)) * 100)
+    order = sorted(range(len(raw)), key=lambda i: raw[i][1] - cents[i], reverse=delta > 0)
+    for index in order[:abs(delta)]:
+        cents[index] += Decimal("0.01") if delta > 0 else Decimal("-0.01")
+    return [(name, value) for (name, _), value in zip(raw, cents)]
 
 
 def cost_table(services):
-    rows = []
-    for name, amount in cost_summary(services):
-        name = name.replace("`", "'").replace("\n", " ").replace("\r", " ").replace("|", "/")
-        clipped = ""
-        for char in name:
-            if display_width(clipped + char) > 41:
-                clipped += "…"
-                break
-            clipped += char
-        value = money(amount) if amount == ZERO or abs(amount) >= Decimal("0.01") else (
-            "-$0.01 미만" if amount < ZERO else "$0.01 미만")
-        rows.append((clipped, value))
-    width = max([display_width("비용 항목"), *(display_width(name) for name, _ in rows)])
-    amount_width = max([display_width("금액 (USD)"), *(display_width(value) for _, value in rows)])
-    def line(name, value):
-        return name + " " * (width - display_width(name)) + " | " + " " * (
-            amount_width - display_width(value)) + value
-    return "\n".join(["```", line("비용 항목", "금액 (USD)"),
-                      "-" * width + "-+-" + "-" * amount_width,
-                      *(line(name, value) for name, value in rows), "```"])
+    def bold(text):
+        return {"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [
+            {"type": "text", "text": text, "style": {"bold": True}}]}]}
+    values = displayed_costs(services)
+    rows = [[bold("항목"), bold("비용 (USD)")]]
+    rows.extend([[{"type": "raw_text", "text": name}, {"type": "raw_text", "text": money(value)}]
+                 for name, value in values])
+    rows.append([bold("합계"), bold(money(sum((value for _, value in values), ZERO)))])
+    return {"type": "table", "column_settings": [{"align": "left"}, {"align": "right"}], "rows": rows}
 
 
 def render(result, manifests, missing, now):
-    lines = ["*DevOops AWS 일일 비용 — 잠정 집계*",
-             f"조회: {now.astimezone(KST):%Y-%m-%d %H:%M} KST / 프로젝트 계정만 집계",
-             "*한국 시간 00:00~24:00 / 크레딧·환불 전 시간별 비용*"]
-    for index, (day, item) in enumerate(result["days"].items()):
-        label = "전날" if index == 0 else "재집계"
-        value = money(item["cost"]) if item["rows"] else "아직 집계된 행 없음 (0달러 확정 아님)"
-        lines.append(f"• {day} ({label}): {value}")
-        if index == 0 and item["rows"]:
-            lines.append("*전날 비용 요약 (최대 5개 항목 · 나머지는 기타 합산)*")
-            lines.append(cost_table(item["services"]))
-    totals = result["monthly"]
-    lines.append(f"*{result['month']} AWS 청구월 누적 (UTC 청구월 기준)*")
-    if totals["rows"]:
-        lines.extend([f"• 크레딧·환불 전: {money(totals['before'])}",
-                      f"• 크레딧: {money(totals['credit'])} / 환불: {money(totals['refund'])}",
-                      f"• 반영 후: {money(totals['after'])}"])
+    day, item = next(iter(result["days"].items()))
+    title = f"AWS 일일 비용 · {day}"
+    if not item["rows"]:
+        return title + "\n집계 대기"
+    values = displayed_costs(item["services"])
+    return "\n".join([title, *(f"{name}: {money(value)}" for name, value in values),
+                       "합계: " + money(item["cost"])])
+
+
+def render_blocks(result):
+    day, item = next(iter(result["days"].items()))
+    blocks = [{"type": "header", "text": {"type": "plain_text", "text": f"AWS 일일 비용 · {day}"}}]
+    if item["rows"]:
+        blocks.append(cost_table(item["services"]))
     else:
-        lines.append("• 보고서 미수신 또는 집계 행 없음 — 금액 확인 대기")
-    if manifests:
-        updates = ", ".join(f"{item['month']}: {item['updated'].astimezone(KST):%m/%d %H:%M} KST"
-                            for item in manifests)
-        lines.append(f"보고서 갱신: {updates}")
-        if any(now - item["updated"] > timedelta(hours=36) for item in manifests
-               if item["month"] == result["month"]):
-            lines.append("주의: 현재 청구월 보고서가 36시간 이상 갱신되지 않았습니다.")
-    if missing:
-        lines.append("아직 받지 못한 청구월 보고서: " + ", ".join(missing))
-    lines.append("AWS 데이터 반영 지연으로 최근 3일 금액은 다음 알림에서 달라질 수 있습니다.")
-    lines.append("월 단위·시간 미지정 비용은 일별 금액에서 제외하고 청구월 합계에 포함합니다. "
-                 "크레딧·환불도 하루에 임의 배분하지 않습니다. 합계는 확정 청구서가 아닙니다.")
-    return "\n".join(lines)
+        blocks.append({"type": "section", "text": {"type": "plain_text", "text": "집계 대기"}})
+    return blocks
 
 
-def post_slack(url, text):
+def post_slack(url, text, blocks=None):
     parsed = urllib.parse.urlsplit(url)
     if (parsed.scheme != "https" or parsed.netloc != "hooks.slack.com"
             or not parsed.path.startswith("/services/") or parsed.query or parsed.fragment):
         raise ValueError("Invalid Slack webhook configuration")
-    request = urllib.request.Request(url, data=json.dumps({"text": text}, ensure_ascii=False).encode(),
+    payload = {"text": text}
+    if blocks is not None:
+        payload["blocks"] = blocks
+    request = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode(),
                                      headers={"Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
@@ -303,9 +296,10 @@ def handler(event, context):
     rows, manifests, missing = load_reports(s3, os.environ["COST_BUCKET"], os.environ["EXPORT_NAME"], now)
     result = aggregate(rows, os.environ["ACCOUNT_ID"], now)
     text = render(result, manifests, missing, now)
+    blocks = render_blocks(result)
     if event.get("dry_run") is True:
-        return {"sent": False, "text": text, "row_count": result["row_count"]}
+        return {"sent": False, "text": text, "blocks": blocks, "row_count": result["row_count"]}
     ssm = boto3.client("ssm", config=SDK_CONFIG)
     url = ssm.get_parameter(Name=os.environ["WEBHOOK_PARAMETER"], WithDecryption=True)["Parameter"]["Value"]
-    post_slack(url, text)
+    post_slack(url, text, blocks=blocks)
     return {"sent": True, "row_count": result["row_count"], "missing_months": missing}
