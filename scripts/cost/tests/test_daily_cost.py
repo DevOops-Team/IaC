@@ -42,9 +42,9 @@ class CostTests(unittest.TestCase):
         self.assertEqual(dict(details), {label: Decimal("1") for _, label in cases})
         self.assertEqual(sum(details.values()), result["days"]["2026-11-18"]["cost"])
         text = cost.render(result, [], [], NOW)
-        # 기존 상위 5개 제한으로 생략됐던 항목도 표시한다.
-        for _, label in cases:
-            self.assertIn(label, text)
+        # 집계에는 모든 유형을 보존하고 Slack 표시만 기타로 합친다.
+        self.assertIn("기타 (3개 항목)", text)
+        self.assertIn("$7.00", text)
 
     def test_vpc_splits_vpn_and_ip_and_preserves_unknown_usage(self):
         for usage, expected in [("USE2-VPN-Usage-Hours:ipsec.1", "Site-to-Site VPN 시간 요금"),
@@ -61,7 +61,36 @@ class CostTests(unittest.TestCase):
     def test_small_nonzero_cost_is_not_displayed_as_zero(self):
         result = cost.aggregate([row("2026-11-18T00:00:00Z", "2026-11-18T01:00:00Z", "0.0001",
                                      line_item_usage_type="USE2-NatGateway-Bytes")], ACCOUNT, NOW)
-        self.assertIn("NAT Gateway 데이터 처리: $0.01 미만", cost.render(result, [], [], NOW))
+        text = cost.render(result, [], [], NOW)
+        self.assertIn("NAT Gateway 데이터 처리", text)
+        self.assertIn("$0.01 미만", text)
+
+    def test_summary_preserves_all_costs_with_at_most_five_rows(self):
+        services = {f"항목 {i}": Decimal(i) / 100 for i in range(1, 31)}
+        services["0원"] = Decimal("0")
+        summary = cost.cost_summary(services)
+        self.assertEqual(len(summary), 5)
+        self.assertEqual([value for _, value in summary[:4]],
+                         [Decimal(".30"), Decimal(".29"), Decimal(".28"), Decimal(".27")])
+        self.assertEqual(summary[-1][0], "기타 (26개 항목)")
+        self.assertEqual(sum(value for _, value in summary), sum(services.values()))
+
+    def test_summary_five_items_are_not_unnecessarily_grouped(self):
+        services = {f"항목 {i}": Decimal(i) for i in range(1, 6)}
+        summary = cost.cost_summary(services)
+        self.assertEqual(len(summary), 5)
+        self.assertFalse(any(name.startswith("기타") for name, _ in summary))
+        self.assertEqual(cost.cost_summary({"0원": Decimal("0")}), [])
+
+    def test_table_aligns_korean_and_keeps_signed_other_cost(self):
+        services = {"GPU": Decimal("10"), "가": Decimal("9"), "나": Decimal("8"),
+                    "다": Decimal("7"), "음수1": Decimal("-.002"), "음수2": Decimal("-.003")}
+        summary = cost.cost_summary(services)
+        self.assertEqual(summary[-1][1], Decimal("-.005"))
+        table = cost.cost_table(services)
+        lines = [line for line in table.splitlines() if " | " in line]
+        self.assertEqual(len({cost.display_width(line.split(" | ")[0]) for line in lines}), 1)
+        self.assertIn("-$0.01 미만", table)
 
     def test_korean_midnight_boundaries(self):
         rows = [row("2026-11-17T15:00:00Z", "2026-11-17T16:00:00Z", "2"),
