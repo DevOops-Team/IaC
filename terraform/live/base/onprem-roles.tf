@@ -48,12 +48,31 @@ locals {
         },
         {
           # 첫 항목 생성(PutItem) + 사용자 다시 시작의 세대 +1 조건부 갱신(UpdateItem, GPU-240).
-          # Backend는 항목을 따로 읽지 않는다(GetItem 없음, GPU-290). 조건 실패 시 현재 값은
+          # 제출·재시작은 별도 선행 조회 없이 처리한다. 진단용 GetItem 권한은 아래에서 분리한다.
+          # 조건 실패 시 현재 값은
           # UpdateItem의 ReturnValuesOnConditionCheckFailure=ALL_OLD로 받는다
           Sid      = "CreateAndRestartFencing"
           Effect   = "Allow"
           Action   = ["dynamodb:PutItem", "dynamodb:UpdateItem"]
           Resource = local.fencing_arn
+        },
+        {
+          # Read-only administrator diagnostics. No recovery-table writes or scans.
+          Sid      = "ReadRecoveryFencing"
+          Effect   = "Allow"
+          Action   = ["dynamodb:GetItem"]
+          Resource = local.fencing_arn
+        },
+        {
+          Sid      = "ReadRecoveryEventDiagnostics"
+          Effect   = "Allow"
+          Action   = ["dynamodb:GetItem"]
+          Resource = module.recovery.arn
+          Condition = {
+            "ForAllValues:StringLike" = {
+              "dynamodb:LeadingKeys" = ["event#*"]
+            }
+          }
         },
       ]
     }
