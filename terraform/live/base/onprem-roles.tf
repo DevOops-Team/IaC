@@ -47,14 +47,21 @@ locals {
           Condition = { StringLike = { "s3:prefix" = ["code/*", "datasets/*"] } }
         },
         {
-          # 첫 항목 생성(PutItem) + 사용자 다시 시작의 세대 +1 조건부 갱신(UpdateItem, GPU-240).
-          # 제출·재시작은 별도 선행 조회 없이 처리한다. 진단용 GetItem 권한은 아래에서 분리한다.
-          # 조건 실패 시 현재 값은
-          # UpdateItem의 ReturnValuesOnConditionCheckFailure=ALL_OLD로 받는다
+          # 최초 펜싱 등록, 사용자 중단 접수, 수동 재시작의 조건부 쓰기.
           Sid      = "CreateAndRestartFencing"
           Effect   = "Allow"
           Action   = ["dynamodb:PutItem", "dynamodb:UpdateItem"]
           Resource = local.fencing_arn
+        },
+        {
+          Sid      = "ReadUserStopProjection"
+          Effect   = "Allow"
+          Action   = ["dynamodb:BatchGetItem"]
+          Resource = local.fencing_arn
+          Condition = {
+            "ForAllValues:StringEquals" = { "dynamodb:Attributes" = ["job_id", "generation", "user_stop_requested_generation"] }
+            "Null"                     = { "dynamodb:Attributes" = "false" }
+          }
         },
         {
           # Read-only administrator diagnostics. No recovery-table writes or scans.
