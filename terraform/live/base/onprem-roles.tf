@@ -63,6 +63,24 @@ locals {
             "Null"                     = { "dynamodb:Attributes" = "false" }
           }
         },
+        {
+          # Read-only administrator diagnostics. No recovery-table writes or scans.
+          Sid      = "ReadRecoveryFencing"
+          Effect   = "Allow"
+          Action   = ["dynamodb:GetItem"]
+          Resource = local.fencing_arn
+        },
+        {
+          Sid      = "ReadRecoveryEventDiagnostics"
+          Effect   = "Allow"
+          Action   = ["dynamodb:GetItem"]
+          Resource = module.recovery.arn
+          Condition = {
+            "ForAllValues:StringLike" = {
+              "dynamodb:LeadingKeys" = ["event#*"]
+            }
+          }
+        },
       ]
     }
     recovery = {
