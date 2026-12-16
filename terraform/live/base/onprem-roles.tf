@@ -60,7 +60,7 @@ locals {
           Resource = local.fencing_arn
           Condition = {
             "ForAllValues:StringEquals" = { "dynamodb:Attributes" = ["job_id", "generation", "user_stop_requested_generation"] }
-            "Null"                     = { "dynamodb:Attributes" = "false" }
+            "Null"                      = { "dynamodb:Attributes" = "false" }
           }
         },
         {
