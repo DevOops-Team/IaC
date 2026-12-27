@@ -212,6 +212,12 @@ class Migration:
                 expected = self.original(name) if original else self.current_values(name)
                 actual = self.k('-n', 'platform', 'get', 'secret', name, '-o', 'json')
                 ready &= {k: base64.b64decode(v).decode() for k, v in actual['data'].items()} == expected
+                kind = 'vaultstaticsecret' if original else 'vaultdynamicsecret'
+                sync = self.k('-n', 'platform', 'get', kind, name + '-sync', '-o', 'json')
+                for typ in ('Ready', 'SecretSynced'):
+                    ready &= any(c.get('type') == typ and c.get('status') == 'True' and
+                                 c.get('observedGeneration') == sync['metadata']['generation']
+                                 for c in sync.get('status', {}).get('conditions', []))
             if ready:
                 return
             time.sleep(5)
@@ -343,6 +349,8 @@ class Migration:
             for name in NAMES:
                 self.k('-n', 'platform', 'patch', 'vaultdynamicsecret', name + '-sync', '--type=merge',
                        '-p', json.dumps({'spec': {'refreshAfter': '30s'}}))
+            self.wait_secrets()
+            self.wait_rollout()
 
     def rollback(self):
         if not self.state:

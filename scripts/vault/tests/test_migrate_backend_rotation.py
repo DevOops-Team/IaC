@@ -53,6 +53,20 @@ class MigrationSafetyTests(unittest.TestCase):
                 obj.scheduled_test()
             self.assertEqual([c.args[0] for c in obj.set_period.call_args_list], [120, 604800])
 
+    def test_secret_equality_does_not_accept_stale_reconcile_generation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            obj = m.Migration(SimpleNamespace(state=Path(temp) / 'state.json'), 'ssh-placeholder')
+            obj.current_values = Mock(return_value={'PGPASSWORD': 'fixture-value'})
+            def kube(*args):
+                if args[3] == 'secret':
+                    return {'data': {'PGPASSWORD': 'Zml4dHVyZS12YWx1ZQ=='}}
+                return {'metadata': {'generation': 2}, 'status': {'conditions': [
+                    {'type': t, 'status': 'True', 'observedGeneration': 1} for t in ('Ready', 'SecretSynced')]}}
+            obj.k = Mock(side_effect=kube)
+            with patch.object(m.time, 'monotonic', side_effect=[0, 1, 181]), patch.object(m.time, 'sleep'):
+                with self.assertRaisesRegex(RuntimeError, 'synchronization timed out'):
+                    obj.wait_secrets()
+
 
 if __name__ == '__main__':
     unittest.main()
