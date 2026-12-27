@@ -2,7 +2,7 @@
 - name: Build a policy for this service's single KV path
   ansible.builtin.set_fact:
     vault_service_policy: |
-      path "devoops/data/{{ vault_target.kv_path }}" {
+      path "{{ vault_target.vault_api_path | default('devoops/data/' ~ vault_target.kv_path) }}" {
         capabilities = ["read"]
       }
 - name: Inspect existing policy

@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install ansible-core==2.20.0
+      - run: pip install ansible-core==2.20.0 paramiko==5.1.0
       - name: Vault VM · VSO bootstrap · Secret 인계 문법 검사 (외부 접속 없음)
         working-directory: ansible
         run: |
@@ -30,6 +30,8 @@ jobs:
           ansible-playbook -i inventory/onprem/hosts.yaml playbooks/bootstrap/seed-secrets.yml --syntax-check
       - name: 실제 role로 VSO Secret 덮어쓰기 방지 시험 (모의 kubectl)
         run: python -m unittest discover -s ansible/tests -v
+      - name: Backend DB rotation safety tests (no external access)
+        run: python -m unittest discover -s scripts/vault/tests -v
 
   pfsense-ansible:
     runs-on: ubuntu-24.04

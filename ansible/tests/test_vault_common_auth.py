@@ -153,8 +153,9 @@ class CommonAuthTests(unittest.TestCase):
                 self.assertEqual(role['bound_service_account_namespaces'], [namespace])
                 self.assertEqual(role['token_policies'], [policy_name])
                 policy = state['records'][f'sys/policies/acl/{policy_name}']['policy']
+                api_path = 'database-backend/static-creds/backend-db' if service == 'backend-db' else f'devoops/data/onprem/{namespace}/{service}'
                 self.assertEqual(policy.strip(), (
-                    f'path "devoops/data/onprem/{namespace}/{service}" {{\n'
+                    f'path "{api_path}" {{\n'
                     '  capabilities = ["read"]\n'
                     '}'
                 ))
