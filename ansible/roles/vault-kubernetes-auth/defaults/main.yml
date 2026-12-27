@@ -11,6 +11,7 @@ vault_common_targets:
     name: backend-db-sync
     policy: backend-db-read
     kv_path: onprem/platform/backend-db
+    vault_api_path: database-backend/static-creds/backend-db
   - namespace: data-system
     name: collector-db-sync
     policy: collector-db-read
